@@ -1,6 +1,7 @@
 // A reel that comes as many small files or stretches of one: HLS, DASH, and what is built
 // like them. Whatever is inside, it ends up as fragments of one track each.
 import {type About, type Got, type Lane, type Lock, Locked, type Part, type Piece, Reel, State, Unknown} from './model.ts';
+import {byHand} from './media/aes.ts';
 import {EMPTY, viewOf} from './media/bytes.ts';
 import {type Frames, readAac, readAc3, readMp3, readTimeTag} from './media/audio.ts';
 import {boxes, fromZero, moveFragments, type Movie as Mp4, readFragments, readMovie, writeFragment, writeInit} from './media/mp4.ts';
@@ -88,22 +89,29 @@ export class Eras {
 
 export const mimeOf = (lane: Lane, container: 'mp4' | 'webm', codec: string): string => `${lane}/${container}; codecs="${codec}"`;
 
+type Opener = (start: Uint8Array, data: Uint8Array) => Uint8Array | Promise<Uint8Array>;
+async function openerFor(key: Uint8Array): Promise<Opener> {
+  if (!isSecureContext) return byHand(key);
+  const own = await crypto.subtle.importKey('raw', key as BufferSource, 'AES-CBC', false, ['decrypt']);
+  return async (start, data) => new Uint8Array(await crypto.subtle.decrypt({name: 'AES-CBC', iv: start as BufferSource}, own, data as BufferSource));
+}
+
 /** Keys are asked for once. */
-const keys = new WeakMap<Net, Map<string, Promise<CryptoKey>>>();
+const keys = new WeakMap<Net, Map<string, Promise<Opener>>>();
 
 async function unlock(net: Net, lock: Lock, d: Uint8Array): Promise<Uint8Array> {
   let known = keys.get(net);
   if (!known) keys.set(net, known = new Map());
-  let key = known.get(lock.url);
-  if (!key) {
-    key = patiently(() => net.get({url: lock.url, isUrgent: true})).then(({data}) => {
+  let opener = known.get(lock.url);
+  if (!opener) {
+    opener = patiently(() => net.get({url: lock.url, isUrgent: true})).then(({data}) => {
       if (data.length !== 16) throw new Unknown('That is no key');
-      return crypto.subtle.importKey('raw', data as BufferSource, 'AES-CBC', false, ['decrypt']);
+      return openerFor(data);
     });
-    known.set(lock.url, key);
-    key.catch(() => known.delete(lock.url));
+    known.set(lock.url, opener);
+    opener.catch(() => known.delete(lock.url));
   }
-  return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-CBC', iv: lock.iv as BufferSource}, await key, d as BufferSource));
+  return (await opener)(lock.iv, d);
 }
 
 interface Head {

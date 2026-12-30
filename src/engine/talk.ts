@@ -20,6 +20,8 @@ export interface Wishes {
   quality: 'auto' | 'best' | number;
   /** Bytes that may be loaded in advance. */
   ahead: number;
+  /** What was skipped is loaded too, once the rest is there. */
+  isWhole: boolean;
   /** Requests at a time. 0: as many as it takes. */
   connections: number;
   /** Languages in the order of preference. */

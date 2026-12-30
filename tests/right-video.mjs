@@ -71,7 +71,7 @@ await Promise.all(Array.from({length: lanes}, (_, i) => i).map(async (lane) => {
     await tab.shut();
   }
 }));
+failed += await b.close();
 console.log(failed ? `${failed} of ${names.length} wrong` : `all ${names.length} right`);
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);

@@ -60,6 +60,7 @@ function pages(other, self) {
     '/live-endless': () => page('Live, without an end', video('autoplay'), hls('/live/index.m3u8').replace('maxBufferLength: 10', 'maxBufferLength: 10, liveDurationInfinity: true')),
     // Nothing about it sounds like video: neither its list nor its pieces, which are "pictures".
     '/hls-disguised': () => page('HLS in disguise', video('autoplay').replace('controls muted', 'controls'), `<script>document.querySelector('video').volume = 0.01; fetch('/api/user?id=1'); fetch('/api/news?n=2');</script>` + hls('/api/s?x=1')),
+    '/hls-locked': () => page('Encrypted HLS', video(), hls('/media/hlsaes/index.m3u8')),
     '/hls-hidden': () => page('HLS sent as plain text', video(), hls('/api/hidden?id=77')),
     '/page-only': () => page('A server that only answers the page', video(), hls('/pageonly/hls/master.m3u8')),
     '/dash': () => page('DASH stream', video(), dash('/media/dash/manifest.mpd')),
@@ -67,6 +68,8 @@ function pages(other, self) {
     '/mp4-noext': () => page('MP4 without a file ending', video('src="/api/video?id=77"')),
     '/webm': () => page('WebM', video('src="/media/clip.webm"')),
     '/webm-noext': () => page('WebM without a file ending', video('src="/api/webm?id=77"')),
+    // Nothing can take this one apart. The browser has to play it as it comes.
+    '/webm-norange': () => page('WebM from a server without ranges', video('src="/norange/clip.webm"')),
     '/frag': () => page('Fragmented MP4', video('src="/media/frag.mp4"')),
     '/norange': () => page('MP4 from a server without ranges', video('src="/norange/short.mp4"')),
     '/referer': () => page('MP4 that checks where the request comes from', video('src="/needsref/short.mp4"')),
@@ -78,6 +81,10 @@ function pages(other, self) {
       <script>const d = document.querySelector('iframe').contentDocument; d.open(); d.write('<style>html,body{margin:0;height:100%}video{width:100%;height:100%}</style><video controls muted src="/media/short.mp4"></video>'); d.close();</script>`),
     '/embed-nofs': () => page('Video in a frame that may not go fullscreen', `<div class="player"><iframe src="http://${other}/frame" style="width:100%;height:100%;border:0"></iframe></div>`),
     '/embed-sandbox': () => page('Video in a sandboxed frame', `<div class="player"><iframe sandbox="allow-scripts allow-same-origin" src="http://${other}/frame" style="width:100%;height:100%;border:0" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`),
+    // A frame that is cut off from everything, even from its own address.
+    '/embed-opaque': () => page('Video in a frame without an origin', `<div class="player"><iframe sandbox="allow-scripts" src="http://${other}/frame" style="width:100%;height:100%;border:0" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`),
+    // It says itself what frames in it may do, and that is little.
+    '/limits': () => page('A page that allows its frames little', video(), hls('/media/hls/master.m3u8')),
     '/frame': () => `<!DOCTYPE html><html><head><title>frame</title><style>html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%}</style></head><body><video controls muted src="/media/short.mp4"></video></body></html>`,
     '/broken-hls': () => page('A stream only the site itself can load', video(), `<script type="module">import * as lib from '/vendor/hls.mjs'; const Hls = lib.Hls || lib.default;
       const h = new Hls(); h.config.xhrSetup = (x) => x.setRequestHeader('x-site-key', 'yes'); h.loadSource('/needskey/hls/master.m3u8'); h.attachMedia(document.querySelector('video'));</script>`),
@@ -211,7 +218,7 @@ export function startSite({media, vendor, port = 0, delay = 0}) {
   const server = Deno.serve({port, hostname: '127.0.0.1', onListen() {}}, async (req) => {
     const url = new URL(req.url);
     const host = req.headers.get('host') || '';
-    const other = host.startsWith('127.') ? host.replace('127.0.0.1', 'localhost') : host.replace('localhost', '127.0.0.1');
+    const other = host.startsWith('127.') ? host.replace('127.0.0.1', 'localhost') : host.replace('localhost', '127.0.0.1').replace('site.', 'frames.');
     const path = decodeURIComponent(url.pathname);
     const cors = {'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-expose-headers': '*'};
     if (req.method === 'OPTIONS') return new Response(null, {headers: cors});
@@ -219,6 +226,7 @@ export function startSite({media, vendor, port = 0, delay = 0}) {
     if (makePage) {
       return new Response(makePage(), {headers: {'content-type': TYPES.html,
         ...(path === '/strict' ? {'content-security-policy': "default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; frame-src 'none'; require-trusted-types-for 'script'"} : {}),
+        ...(path === '/limits' ? {'permissions-policy': 'autoplay=(self), fullscreen=(self), encrypted-media=(), picture-in-picture=(), screen-wake-lock=(), clipboard-write=()'} : {}),
         ...(path === '/isolated' ? {'cross-origin-embedder-policy': 'require-corp', 'cross-origin-opener-policy': 'same-origin'} : {}),
       }});
     }
@@ -306,7 +314,8 @@ export function startSite({media, vendor, port = 0, delay = 0}) {
       const body = new ReadableStream({
         async pull(controller) {
           if (at >= part.length) return controller.close();
-          const piece = part.subarray(at, at += 16384);
+          // Timers aren't exact enough for a fast line in small bits.
+          const piece = part.subarray(at, at += Math.max(16384, Math.round(speed.bytes / 150)));
           line = Math.max(line, performance.now()) + piece.length / speed.bytes * 1000;
           await new Promise((r) => setTimeout(r, Math.max(0, line - performance.now())));
           controller.enqueue(piece);

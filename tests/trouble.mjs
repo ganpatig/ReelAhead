@@ -1,5 +1,5 @@
-// Slow lines, servers that fail now and then, pieces that are missing or broken, and a
-// connection that goes away for a while.
+// Slow lines, servers that fail now and then, pieces that are missing or broken, a connection
+// that goes away for a while, and pages that are closed in the middle of it all.
 // Usage: deno run -A tests/trouble.mjs <build> <media> <vendor> <temp> [case ...]
 import {startSite} from './lib/site.mjs';
 import {openStream, playersIn, READ_NUMBER, sleep, start, STATE, waitFor, watchdog} from './lib/browser.mjs';
@@ -114,6 +114,21 @@ const cases = {
     }
     await tab.shut();
   },
+  async closed() {
+    // If this confuses anything, it is in the list that the browser keeps.
+    for (let i = 0; i < 24; i++) {
+      const tab = await b.page(`${base}/${['mp4', 'hls', 'embed', 'two'][i % 4]}`);
+      await sleep([0, 5, 15, 30, 60, 120, 250, 400][i % 8]);
+      await tab.shut();
+    }
+    const tab = await b.page(`${base}/mp4`);
+    const isThere = await waitFor(async () => {
+      for (const f of await playersIn(b, tab)) if ((await f.run(STATE).catch(() => null))?.isShown) return true;
+      return false;
+    }, 9000, 60);
+    check('After 24 pages that were closed while they loaded, the next one works', !!isThere);
+    await tab.shut();
+  },
 };
 // Those that share the slow line come one after the other.
 const names = only.length ? only : Object.keys(cases);
@@ -129,7 +144,7 @@ await Promise.all([
 ]);
 // This one changes a setting that all of them share.
 for (const n of last) await cases[n]().catch((e) => check(n, false, e.message));
+failed += await b.close();
 console.log(failed ? `${failed} wrong` : 'all right');
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);

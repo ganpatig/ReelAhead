@@ -37,6 +37,8 @@ export type ToBackground =
   | {is: 'closed'; key: string}
   /** On YouTube: what its player has asked for, newer than some moment. */
   | {is: 'youtube'; player: string; after: number}
+  /** A fingerprint of an address, for a player that isn't allowed to make one. */
+  | {is: 'print'; address: string}
   | {is: 'switches'}
   | {is: 'flip'; what: 'all' | 'site'; on: boolean; url?: string}
   | {is: 'settings page'};

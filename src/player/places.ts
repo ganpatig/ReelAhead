@@ -1,6 +1,8 @@
 // Remembers where long videos were left. Not their names or addresses: only a fingerprint,
 // which says nothing to anyone.
 import {api} from '../common/api.ts';
+import type {ToBackground} from '../common/messages.ts';
+import {printOf} from '../common/print.ts';
 
 type Known = Record<string, [at: number, length: number, day: number]>;
 const MOST = 300;
@@ -12,8 +14,9 @@ async function print(page: string, length: number): Promise<string> {
   url.hash = '';
   // What only says where one came from doesn't make it another video.
   for (const name of [...url.searchParams.keys()]) if (/^(utm_|fbclid|gclid|ref$|t$|start$|feature$|si$|pp$)/.test(name)) url.searchParams.delete(name);
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${url.href} ${Math.round(length)}`));
-  return Array.from(new Uint8Array(hash, 0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+  const address = `${url.href} ${Math.round(length)}`;
+  // On a page that isn't encrypted, Firefox lets only the background do that.
+  return isSecureContext ? printOf(address) : await api.runtime.sendMessage({is: 'print', address} satisfies ToBackground) as string;
 }
 
 const load = async (): Promise<Known> => ((await api.storage.local.get('places')).places as Known | undefined) || {};

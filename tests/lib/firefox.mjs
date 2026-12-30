@@ -21,6 +21,7 @@ export async function launch(pack, {temp, prefs = {}, userAgent} = {}) {
     'app.update.enabled': false,
     'media.autoplay.default': 0,
     'media.volume_scale': '0.0',
+    'network.dns.localDomains': 'site.example.test,frames.example.test',
     // Several pages are looked at side by side.
     'media.block-autoplay-until-in-foreground': false,
     'media.suspend-bkgnd-video.enabled': false,

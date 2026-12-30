@@ -332,7 +332,9 @@ class YoutubeReel extends StreamReel {
       const coming = new Promise<Uint8Array>((resolve) => this.waiting.set(piece, resolve));
       let trip = this.trips.find((t) => piece.start >= t.from - 0.01 && piece.start < t.to);
       if (!trip) {
-        const mine: Trip = {from: piece.start, to: piece.start + REACH, done: Promise.resolve()};
+        // What is there already needn't come again.
+        const next = this.pieces.find((p) => p.start > piece.start && this.isHere(p));
+        const mine: Trip = {from: piece.start, to: Math.min(piece.start + REACH, next?.start ?? Infinity), done: Promise.resolve()};
         const last = this.pieces.filter((p) => p.start >= mine.from - 0.01 && p.start < mine.to).at(-1)!;
         // It isn't given up when only one of its pieces is: the others still want theirs.
         mine.done = this.go(piece.start + 0.001, true, this.env.stop, (start, isHead, d) => {

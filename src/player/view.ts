@@ -72,7 +72,7 @@ export class View {
       this.draw();
     });
     this.live.addEventListener('click', () => player.goLive());
-    if (!document.pictureInPictureEnabled) this.pip.hidden = true;
+    if (!player.canPip) this.pip.hidden = true;
     if (!document.fullscreenEnabled) this.full.hidden = true;
     handle(player, {
       root: surface, wake: (ms) => this.wake(ms), hide: () => this.sleep(), isAwake: () => this.awake,

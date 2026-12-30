@@ -1,5 +1,6 @@
 // The place on the page where the player goes. It lies exactly over the website's own one,
 // inside the same box, so nothing on the page moves and it goes wherever that box goes.
+import {isFirefox} from '../common/api.ts';
 import type {Place} from '../common/messages.ts';
 
 type Styles = Record<string, string>;
@@ -97,8 +98,8 @@ export class Stage {
     this.box = playerOf(video);
     this.watch = new ResizeObserver(() => this.fit());
     const {frame} = this;
-    frame.allow = 'autoplay *; fullscreen *; picture-in-picture *; encrypted-media *; screen-wake-lock *; clipboard-write *';
-    frame.allowFullscreen = true;
+    // To say anything twice, or what a browser doesn't know, gets a warning from it.
+    frame.allow = `autoplay *; fullscreen *${isFirefox ? '' : '; picture-in-picture *'}`;
     frame.setAttribute('popover', 'manual');
   }
 

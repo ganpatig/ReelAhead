@@ -21,6 +21,10 @@ interface MediaSource {
 interface Element {
   moveBefore?(node: Element, before: Node | null): void;
 }
+interface Document {
+  /** Only in Chromium. */
+  readonly featurePolicy?: {allowsFeature(name: string): boolean};
+}
 interface Navigator {
   readonly connection?: {readonly saveData?: boolean; readonly type?: string};
 }

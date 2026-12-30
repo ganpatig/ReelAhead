@@ -79,7 +79,7 @@ await inLanes(isFirefox ? 2 : 4, async (name) => {
   console.log(`${problems.length ? 'WRONG' : 'ok   '} ${name.padEnd(15)} ${all.map((n) => n.ours?.slice(2).join('x')).join(' → ')}${problems.length ? '\n        ' + problems.join('\n        ') : ''}`);
   await tab.shut();
 });
+failed += await b.close();
 console.log(failed ? `${failed} of ${pages.length} wrong` : `all ${pages.length} right`);
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);

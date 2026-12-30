@@ -1,5 +1,5 @@
 // What each browser is told about the extension.
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 
 /**
  * @param target 'chromium' for Edge, Chrome and Kiwi, or 'firefox'
@@ -24,6 +24,9 @@ export function manifestFor(target, background) {
     host_permissions: everywhere,
     web_accessible_resources: [{resources: ['player/index.html'], matches: everywhere}],
     ...(isFirefox ? {
+      // The usual rule, but without the part that turns every http address into an https one.
+      // Some websites only have the first.
+      content_security_policy: {extension_pages: "script-src 'self'; object-src 'self'"},
       browser_specific_settings: {gecko: {id: 'reelahead@extension', strict_min_version: '128.0', data_collection_permissions: {required: ['none']}}, gecko_android: {strict_min_version: '128.0'}},
     } : {
       minimum_chrome_version: '116',

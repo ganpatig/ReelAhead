@@ -101,7 +101,7 @@ if (isPrivate) {
   check('After an update the new version goes on where the old one was', state && !state.isPaused && state.t > 43 && state.t < 60, state && `at ${state.t}`);
   check('... and is the only one there', (await page.run(`document.querySelectorAll('iframe').length`)) === 1);
 }
+failed += await b.close();
 console.log(failed ? `${failed} wrong` : 'all right');
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);

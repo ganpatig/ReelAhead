@@ -19,6 +19,17 @@ const MB = 1048576;
 /** Subtitles are small: this many seconds of them are enough. */
 const TEXT_AHEAD = 180;
 const IDLE_AHEAD = 20;
+/** What was skipped is loaded last: first these seconds before the place, then twice as many, and so on. */
+const STEP_BACK = 15;
+
+/** A part that is missing. */
+interface Need {
+  reel: Reel;
+  piece: Piece;
+  part: Part;
+  /** It lies before the place where the film plays. */
+  isSkipped: boolean;
+}
 
 interface Job {
   reel: Reel;
@@ -250,9 +261,11 @@ export class Engine {
 
   private pump(): void {
     if (this.stop.signal.aborted || !this.movie || this.movie.isOneWay) return;
+    // Then nothing is missing until something else is chosen.
+    if (this.isComplete && !this.text && !this.isSaving) return;
     // While something is waited for, little else may take from the line.
     const isUrgent = !this.isWired || this.feeder?.isWaiting;
-    const most = this.wishes.connections || (isUrgent || (this.ahead(this.video || this.audio) > 120 && !this.isSaving) ? 3 : 6);
+    const most = this.wishes.connections || (isUrgent || (this.isSafeFor(120) && !this.isSaving) ? 3 : 6);
     if (this.jobs.size >= most) return;
     let isAll = true;
     for (const next of this.wanted()) {
@@ -265,41 +278,72 @@ export class Engine {
   }
 
   private isEverythingHere(): boolean {
-    return [this.video, this.audio].every((r) => !r || r.pieces.every((p) => r.isHere(p)));
+    const isCovered = this.coverage();
+    return [this.video, this.audio].every((r) => !r || r.pieces.every((p) => r.isHere(p) || isCovered(r, p)));
+  }
+
+  /** Tells whether a piece of the picture is there in another quality that is no worse. */
+  private coverage(): (reel: Reel, piece: Piece) => boolean {
+    const {video} = this;
+    const others = [...this.used].filter((r) => video && r !== video && r.about.kind === 'video' && linesOf(r.about) >= linesOf(video.about));
+    const has = (time: number): boolean => others.some((r) => {
+      const p = r.pieceAt(time);
+      return !!p && r.isHere(p);
+    });
+    return (reel, {start, end}) => others.length > 0 && reel === video && has(start + 0.1) && has(end - 0.1);
+  }
+
+  /** What to go through, one stretch after the other. */
+  private *stretches(): Generator<{from: number; to: number; isNow: boolean; isSkipped: boolean}> {
+    const {at, isSaving, isPlaying} = this;
+    // First what is about to be seen.
+    yield {from: isSaving && !isPlaying ? 0 : at, to: Infinity, isNow: true, isSkipped: false};
+    if (isSaving) return yield {from: 0, to: Infinity, isNow: false, isSkipped: false};
+    // What was on before one came to a live stream isn't missed, not even when that is over.
+    if (!this.hasPlayed || !this.wishes.isWhole || this.movie!.refresh) return;
+    // Then what was skipped: from what is near to what is far. Each stretch is still loaded
+    // forwards, as servers like to send several pieces in a row.
+    for (let to = at, back = STEP_BACK; to > 0; back *= 2) {
+      const from = Math.max(0, at - back);
+      yield {from, to, isNow: false, isSkipped: true};
+      to = from;
+    }
   }
 
   /** Everything that is missing, what is needed first in front. */
-  private *wanted(): Generator<{reel: Reel; piece: Piece; part: Part}> {
+  private *wanted(): Generator<Need> {
     const now = performance.now();
-    const lines: {reel: Reel; i: number}[] = [];
-    for (const reel of [this.video, this.audio, this.text]) {
-      if (!reel?.isOpen) continue;
-      const from = reel === this.video && this.videoFrom > this.at ? this.videoFrom : this.at;
-      const i = this.isSaving && !this.isPlaying ? 0 : reel.indexAt(from);
-      lines.push({reel, i: i < 0 ? reel.pieces.length : i});
-    }
-    let isSecondRound = false;
-    for (;;) {
-      let first: typeof lines[number] | null = null;
-      for (const line of lines) {
-        const {reel} = line;
-        const {pieces} = reel;
-        while (line.i < pieces.length && pieces[line.i].parts.every((p) => p.state !== State.Missing)) line.i++;
-        if (line.i >= pieces.length) continue;
-        if (reel === this.text && pieces[line.i].start > this.at + TEXT_AHEAD) continue;
-        if (!this.hasPlayed && !this.isSaving && pieces[line.i].start > this.at + IDLE_AHEAD) continue;
-        if (!first || pieces[line.i].start < first.reel.pieces[first.i].start) first = line;
+    const isCovered = this.coverage();
+    const {at, video, audio, text, isSaving} = this;
+    for (const {from, to, isNow, isSkipped} of this.stretches()) {
+      const lines: {reel: Reel; i: number}[] = [];
+      for (const reel of isNow ? [video, audio, text] : [video, audio]) {
+        if (!reel?.isOpen) continue;
+        const i = reel.indexAt(reel === video && isNow && !isSaving ? Math.max(from, this.videoFrom) : from);
+        if (i >= 0) lines.push({reel, i});
       }
-      if (!first) {
-        // To save it, what was skipped is needed too.
-        if (!this.isSaving || isSecondRound) return;
-        isSecondRound = true;
-        lines.forEach((l) => l.i = l.reel === this.text ? l.reel.pieces.length : 0);
-        continue;
+      const isMissing = (reel: Reel, piece: Piece): boolean => {
+        // A long film has thousands of them, and this is asked several times a second.
+        for (const p of piece.parts) if (p.state === State.Missing) return !(isSkipped && isCovered(reel, piece));
+        return false;
+      };
+      for (;;) {
+        let first: typeof lines[number] | null = null;
+        for (const line of lines) {
+          const {reel} = line;
+          const {pieces} = reel;
+          while (line.i < pieces.length && pieces[line.i].start < to && !isMissing(reel, pieces[line.i])) line.i++;
+          const next = pieces[line.i];
+          if (!next || next.start >= to) continue;
+          if (reel === text && next.start > at + TEXT_AHEAD) continue;
+          if (!this.hasPlayed && !isSaving && next.start > at + IDLE_AHEAD) continue;
+          if (!first || next.start < first.reel.pieces[first.i].start) first = line;
+        }
+        if (!first) break;
+        const {reel} = first;
+        const piece = reel.pieces[first.i++];
+        for (const part of piece.parts) if (part.state === State.Missing && !((part.notBefore || 0) > now)) yield {reel, piece, part, isSkipped};
       }
-      const {reel} = first;
-      const piece = reel.pieces[first.i++];
-      for (const part of piece.parts) if (part.state === State.Missing && !((part.notBefore || 0) > now)) yield {reel, piece, part};
     }
   }
 
@@ -311,10 +355,12 @@ export class Engine {
   }
 
   /** Makes sure that there is room, by letting go of what was seen. */
-  private makeRoom({reel, piece, part}: {reel: Reel; piece: Piece; part: Part}): boolean {
+  private makeRoom({reel, piece, part, isSkipped}: Need): boolean {
     let need = this.weigh(reel, piece, part) - (this.shelf.limit - this.shelf.used);
     for (const j of this.jobs.values()) need += j.size;
     if (need <= 0) return true;
+    // What was skipped only gets what is left over. Otherwise it would come and go forever.
+    if (isSkipped) return false;
     if (!this.isSaving) {
       // Half a minute of what was seen is kept for a jump back, as long as there is room.
       for (const kept of [30, 4]) {
@@ -328,6 +374,11 @@ export class Engine {
             if (isBehind || p.start > this.at + 40) need -= old.drop(p);
           }
         }
+      }
+      // After a jump back, what comes much later may take up all the room. It comes again when
+      // it is time.
+      for (const r of [this.video, this.audio]) {
+        for (let i = (r?.pieces.length || 0) - 1; need > 0 && i >= 0 && r!.pieces[i].start > piece.end + 30; i--) need -= r!.drop(r!.pieces[i]);
       }
     }
     // The next few seconds are always loaded.
@@ -343,7 +394,7 @@ export class Engine {
     let isIn = false;
     try {
       const data = reel.bring ? await reel.bring(piece, part, job.stop.signal) : (await this.net.get({
-        url: part.url, from: part.from, to: part.to, signal: job.stop.signal, isUrgent: piece.start < this.at + 10,
+        url: part.url, from: part.from, to: part.to, signal: job.stop.signal, isUrgent: piece.start < this.at + 10 && piece.end > this.at,
         onData: (all) => job.got = all.length,
       })).data;
       this.jobs.delete(part);
@@ -464,6 +515,14 @@ export class Engine {
     return edge - this.at;
   }
 
+  /** There is no hurry: enough is there for so many seconds, or everything up to the end. */
+  private isSafeFor(seconds: number): boolean {
+    const reel = this.video || this.audio;
+    if (!reel) return false;
+    const ahead = this.ahead(reel);
+    return ahead > seconds || (!this.movie?.isLive && this.at + ahead > (reel.pieces.at(-1)?.end || 0) - 0.5);
+  }
+
   /** What a second really weighs, against what the list says. */
   private get honesty(): number {
     const {video} = this;
@@ -508,9 +567,10 @@ export class Engine {
     }
     if (this.stop.signal.aborted || this.video !== old) return;
     this.video = next;
+    this.isComplete = false;
     this.videoFrom = Math.max(from, this.at + 0.5);
     // What the old one still loads is only useful if it is needed very soon.
-    for (const j of this.jobs.values()) if (j.reel === old && j.piece.start > this.at + 4) j.stop.abort();
+    for (const j of this.jobs.values()) if (j.reel === old && (j.piece.start > this.at + 4 || j.piece.end < this.at)) j.stop.abort();
     const {movie} = this;
     if (movie?.soundFor && this.audio) {
       // Each quality can have a sound of its own. The same language goes on.
@@ -543,6 +603,7 @@ export class Engine {
       if (reel === undefined) return;
       await reel?.open();
       this.audio = reel;
+      this.isComplete = false;
       this.wire(this.at + 0.7);
     } else {
       this.text = movie.text.find((r) => r.id === id) || null;
@@ -705,7 +766,7 @@ export class Engine {
     const all = [...movie.video].filter((r) => this.judge.works(r) && linesOf(r.about) >= 140).sort((a, b) => linesOf(a.about) - linesOf(b.about));
     let reel = all.find((r) => r.isOpen && isHere(r)) || (isHere(video) ? video : null);
     if (!reel) {
-      if (movie.isLive || movie.isOneWay || (this.ahead(video) < 12 && !this.isComplete)) return null;
+      if (movie.isLive || movie.isOneWay || !(this.isSafeFor(12) || this.isComplete)) return null;
       reel = all[0] || video;
       await reel.open();
       const piece = pieceOf(reel);

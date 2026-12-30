@@ -19,16 +19,27 @@ export async function start(kind, build, options) {
       });
       return tab;
     };
+    const complaints = [];
+    b.on(({method, params: p}) => {
+      if (method !== 'log.entryAdded' || p.type !== 'javascript' || !JSON.stringify(p).includes(b.base)) return;
+      const [at] = p.stackTrace?.callFrames || [];
+      complaints.push(`${p.level}: ${p.text}${at ? ` (${at.functionName} in ${at.url.replace(b.base, '')})` : ''}`);
+    });
     // A new tab is recognised by not having been there, so they are opened one at a time.
     let last = Promise.resolve();
     const own = (path) => last = last.catch(() => {}).then(async () => wrap(await b.openOwn(path)));
-    return {raw: b, base: b.base, own, page: async (url) => wrap(await b.open(url)), frames: async (tab) => (await b.frames(tab.context)).map((f) => ({url: f.url, ...wrap(f.context)})), close: () => b.quit()};
+    return {raw: b, base: b.base, own, page: async (url) => wrap(await b.open(url)), frames: async (tab) => (await b.frames(tab.context)).map((f) => ({url: f.url, ...wrap(f.context)})), close: () => closing(complaints.splice(0), () => b.quit())};
   }
   const b = await edge.launch(build, options);
-  // A new browser first has to load the extension and set it up.
+  let complaints = async () => [];
   if (build) {
-    const worker = await edge.waitFor(async () => (await b.targets()).find((t) => t.type === 'service_worker' && t.url.startsWith(b.base)), 15000, 50);
+    // A new browser first has to load the extension and set it up.
+    const started = (before) => edge.waitFor(async () => (await b.targets()).find((t) => t.type === 'service_worker' && t.url.startsWith(b.base) && t.targetId !== before), 15000, 50);
+    const worker = await started();
     if (!worker) throw new Error('The extension did not start');
+    complaints = await listErrors(b);
+    // That makes it start anew.
+    if (!await started(worker.targetId)) throw new Error('The extension did not start again');
     await edge.sleep(300);
   }
   // Frames of other origins are pages of their own to the browser. They are all attached to.
@@ -75,7 +86,34 @@ export async function start(kind, build, options) {
     const r = await b.send('Runtime.evaluate', {expression: code, contextId, returnByValue: true}, tab.session).catch((e) => ({result: {value: e.message}}));
     return r.result?.value ?? r.exceptionDetails?.exception?.description;
   };
-  return {raw: b, base: b.base, own: (path) => open(b.base + path), page: open, frames, beside, close: () => b.close()};
+  return {raw: b, base: b.base, own: (path) => open(b.base + path), page: open, frames, beside, close: async () => closing(await complaints(), () => b.close())};
+}
+
+/**
+ * Has Edge collect what goes wrong in the extension, as it does for everyone who loads it
+ * from a folder. It lists more than exceptions: what the browser only warns of is there too.
+ * @returns what gives the list
+ */
+async function listErrors(b) {
+  const {session} = await b.open('chrome://extensions');
+  const run = (code) => b.evaluate(session, code);
+  await edge.waitFor(() => run('!!chrome.developerPrivate').catch(() => false), 8000, 20);
+  await run(`(async () => {
+    await chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true});
+    await chrome.developerPrivate.updateExtensionConfiguration({extensionId: '${b.id}', errorCollection: true});
+  })()`);
+  return () => run(`(async () => {
+    const e = await chrome.developerPrivate.getExtensionInfo('${b.id}');
+    if (!e.errorCollection.isActive) return ['errors are not collected'];
+    return [...e.manifestErrors.map((m) => m.message), ...e.runtimeErrors.map((r) => r.severity + ': ' + r.message + ' (' + [r.stackTrace?.[0]?.functionName, 'in', r.source.replace('${b.base}', ''), 'on', r.contextUrl].filter(Boolean).join(' ') + ')')];
+  })()`);
+}
+
+/** Closes a browser. @returns how much it had to complain about in the extension */
+async function closing(complaints, close) {
+  for (const c of complaints) console.log(`WRONG the browser lists an error of the extension\n        ${c.slice(0, 400)}`);
+  await close();
+  return complaints.length;
 }
 
 /** The players in a tab, wherever they are in it. */

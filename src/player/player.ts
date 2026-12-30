@@ -126,10 +126,12 @@ export class Player {
   async begin(about: PageAbout, streams: Seen[], start: VideoState, line: MessagePort, net: MessagePort): Promise<void> {
     this.line = line;
     line.onmessage = ({data, ports}: MessageEvent<ToPlayer>) => {
-      if (data.is === 'next') void this.go(data.about, data.streams, data.video, ports[0]);
+      if (data.is === 'next') void go(data.about, data.streams, data.video, ports[0]);
       else this.hear(data);
     };
-    await this.go(about, streams, start, net);
+    // The website goes on at once then, and needn't wait in vain.
+    const go = (...film: Parameters<Player['go']>) => this.go(...film).catch((e: Error) => this.failed(e.message, false));
+    await go(about, streams, start, net);
   }
 
   private async go(about: PageAbout, streams: Seen[], start: VideoState, net: MessagePort): Promise<void> {
@@ -137,7 +139,7 @@ export class Player {
     this.start = start;
     let {at} = start;
     if (this.settings.resume && at < 5 && start.isFresh) {
-      const kept = await placeOf(about.url, start.length);
+      const kept = await placeOf(about.url, start.length).catch(() => 0);
       if (kept) {
         at = start.at = kept;
         this.resumed = kept;
@@ -176,7 +178,7 @@ export class Player {
     const {settings: s} = this;
     // Paid by the megabyte, nobody wants hours of it.
     const isMetered = !!navigator.connection?.saveData || navigator.connection?.type === 'cellular';
-    return {quality: s.quality, ahead: Math.min(s.ahead * 1e9, isMetered ? 150e6 : Infinity), connections: s.connections, langs: s.langs.length ? s.langs : navigator.languages.map((l) => l.split('-')[0])};
+    return {quality: s.quality, ahead: Math.min(s.ahead * 1e9, isMetered ? 150e6 : Infinity), isWhole: !isMetered, connections: s.connections, langs: s.langs.length ? s.langs : navigator.languages.map((l) => l.split('-')[0])};
   }
 
   private async opened(movie: Opened): Promise<void> {
@@ -236,7 +238,7 @@ export class Player {
     if (this.resumed) {
       this.hint(`Continued at ${clock(this.resumed, movie?.duration)}`, 'play', {name: 'Start over', run: () => {
         this.seekTo(0);
-        void keepPlace(this.about.url, movie?.duration || 0, 0);
+        void keepPlace(this.about.url, movie?.duration || 0, 0).catch(() => {});
       }});
       this.resumed = 0;
     }
@@ -511,13 +513,20 @@ export class Player {
 
   async full(): Promise<void> {
     if (document.fullscreenElement) return document.exitFullscreen();
-    await document.documentElement.requestFullscreen({navigationUI: 'hide'}).catch(() => this.hint('This website doesn\'t allow the full screen here', 'full'));
+    const refused = () => this.hint('This website doesn\'t allow the full screen here', 'full');
+    if (!document.fullscreenEnabled) return refused();
+    await document.documentElement.requestFullscreen({navigationUI: 'hide'}).catch(refused);
     if (this.isByFinger && this.video.videoWidth > this.video.videoHeight) await (screen.orientation as unknown as {lock?(o: string): Promise<void>}).lock?.('landscape').catch(() => {});
   }
 
+  /** Where a website doesn't allow it, even to ask for it is an error to the browser. */
+  readonly canPip = (document.featurePolicy?.allowsFeature('picture-in-picture') ?? true) && document.pictureInPictureEnabled;
+
   async pip(): Promise<void> {
-    if (document.pictureInPictureElement) await document.exitPictureInPicture();
-    else await this.video.requestPictureInPicture().catch(() => this.hint('Picture in picture isn\'t possible here', 'pip'));
+    if (document.pictureInPictureElement) return document.exitPictureInPicture();
+    const refused = () => this.hint('Picture in picture isn\'t possible here', 'pip');
+    if (!this.canPip) return refused();
+    await this.video.requestPictureInPicture().catch(refused);
   }
 
   private isCornerWanted = false;

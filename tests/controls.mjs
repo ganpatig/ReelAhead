@@ -391,7 +391,7 @@ if (is('site')) {
   check('... and then much more', !!await waitFor(async () => (await q.run('player.ahead')) > 300, 6000, 60));
   await long.shut();
 }
+failed += await b.close();
 console.log(failed ? `${failed} of ${count} wrong` : `all ${count} right`);
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);

@@ -1,8 +1,9 @@
 // The background: it switches ReelAhead on and off, and helps the players along. The browser
 // starts it when something happens and stops it a little later, so nothing is only kept in
 // memory that has to last.
-import {api} from '../common/api.ts';
+import {api, isFirefox} from '../common/api.ts';
 import type {ToBackground, ToPage} from '../common/messages.ts';
+import {printOf} from '../common/print.ts';
 import {flip, isOnAt, loadSwitches, siteOf, type Switches} from '../common/sites.ts';
 import {openStreams} from './direct.ts';
 import {dismiss, introduce} from './identity.ts';
@@ -29,7 +30,16 @@ const ready = loadSwitches().then((s) => {
 
 // The button.
 
-const ICON = (state: string) => ({16: `icons/${state}-16.png`, 32: `icons/${state}-32.png`});
+/**
+ * Draws it, for one tab or for all. The tab may be gone by then. Chromium lists that as an
+ * error even if it is caught, unless it is looked at in this way.
+ */
+function draw(isOn: boolean, tabId?: number): Promise<void> {
+  const state = isOn ? 'on' : 'off';
+  const options = {...(tabId === undefined ? {} : {tabId}), path: {16: `icons/${state}-16.png`, 32: `icons/${state}-32.png`}};
+  if (isFirefox) return api.action.setIcon(options).catch(() => {});
+  return new Promise((done) => void api.action.setIcon(options, () => done(void api.runtime.lastError)));
+}
 
 /** The button shows how it is for the page in a tab. */
 async function show(tab: ext.Tab): Promise<void> {
@@ -38,10 +48,7 @@ async function show(tab: ext.Tab): Promise<void> {
   const site = siteOf(tab.url);
   const isOn = isOnAt(switches, tab.url);
   const title = !switches.on ? 'ReelAhead is off. Click to switch it on' : isOn ? 'ReelAhead is on. Click to switch it off everywhere' : `ReelAhead is off on ${site}`;
-  await Promise.all([
-    api.action.setIcon({tabId: tab.id, path: ICON(isOn ? 'on' : 'off')}),
-    api.action.setTitle({tabId: tab.id, title}),
-  ]).catch(() => {});
+  await Promise.all([draw(isOn, tab.id), api.action.setTitle({tabId: tab.id, title}).catch(() => {})]);
   if (tab.active) await showMenu(tab);
 }
 
@@ -55,7 +62,7 @@ async function showMenu(tab: ext.Tab): Promise<void> {
 const showAll = async (): Promise<void> => {
   const tabs = await api.tabs.query({});
   // The first one is for tabs that are opened later.
-  await Promise.all([api.action.setIcon({path: ICON(switches.on ? 'on' : 'off')}).catch(() => {}), ...tabs.map(show)]);
+  await Promise.all([draw(switches.on), ...tabs.map(show)]);
 };
 
 /** Has a page looked through for videos. */
@@ -175,6 +182,7 @@ async function answer(m: ToBackground, sender: ext.Sender): Promise<unknown> {
       await api.storage.session.remove(`door ${m.key}`);
       return true;
     case 'youtube': return tab?.id === undefined ? null : youtubeSeed(tab.id, frameId, m.player, m.after);
+    case 'print': return printOf(m.address);
     case 'switches': return switches;
     case 'flip':
       if (m.what === 'all') await setSwitches({...switches, on: m.on});

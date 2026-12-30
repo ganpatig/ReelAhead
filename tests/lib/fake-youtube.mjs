@@ -36,6 +36,8 @@ export async function startYoutube(media, temp) {
   let hasMoved = false;
   /** The servers that the player has got something from. */
   const moved = new Set();
+  /** How long each answer takes, in milliseconds. */
+  const line = {wait: 0};
   const server = Deno.serve({port: 0, hostname: '127.0.0.1', key: await Deno.readTextFile(key), cert: await Deno.readTextFile(cert), onListen() {}}, async (req) => {
     const url = new URL(req.url);
     const cors = {'access-control-allow-origin': req.headers.get('origin') || '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': '*'};
@@ -88,8 +90,9 @@ export async function startYoutube(media, temp) {
     }
     part(35, writeMessage([{id: 1, value: 15000}, {id: 4, value: sent ? 0 : 500}]));
     asked.push({id, rn: Number(url.searchParams.get('rn')), at, bits, isProven, sent, from: req.headers.get('origin'), when: performance.now()});
+    if (line.wait) await new Promise((r) => setTimeout(r, line.wait));
     return new Response(new Blob(out), {headers: {...cors, 'content-type': 'application/vnd.yt-ump'}});
   });
   const {port} = server.addr;
-  return {asked, films, moved, stop: () => server.shutdown(), args: [`--host-resolver-rules=MAP www.youtube.com:443 127.0.0.1:${port}, MAP *.googlevideo.com:443 127.0.0.1:${port}`, '--ignore-certificate-errors']};
+  return {asked, films, moved, line, stop: () => server.shutdown(), args: [`--host-resolver-rules=MAP www.youtube.com:443 127.0.0.1:${port}, MAP *.googlevideo.com:443 127.0.0.1:${port}`, '--ignore-certificate-errors']};
 }

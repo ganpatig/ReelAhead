@@ -28,6 +28,8 @@ const ask = async (m: ToBackground): Promise<unknown> => {
 const ARRIVAL = 'reelahead:arrival';
 /** The extension was updated or removed. Nobody listens to this script any more. */
 const isOrphan = (): boolean => !api.runtime?.id;
+/** Nobody can guess it. crypto.randomUUID would do that too, but only on encrypted pages. */
+const newKey = (): string => crypto.getRandomValues(new Uint32Array(4)).join('-');
 
 /** One of the page's videos. */
 interface Eye {
@@ -116,6 +118,9 @@ class Visit {
     addEventListener(ARRIVAL, this.makeRoom);
     const known = await this.hello();
     if (!known) return this.leave();
+    // A frame that is cut off even from its own address passes that on to what is in it. The
+    // player couldn't start there.
+    if (origin === 'null') return;
     this.isReady = true;
     this.listen(document);
     addEventListener('visibilitychange', this.look);
@@ -294,7 +299,10 @@ class Visit {
       return;
     }
     if (this.isOneOfMany(v) && !this.isWanted(eye)) return;
-    void (isYoutube ? this.openYoutube(eye) : this.open(eye, streams));
+    (isYoutube ? this.openYoutube(eye) : this.open(eye, streams)).catch((e) => {
+      console.warn('ReelAhead:', e);
+      this.drop(eye, 'refused');
+    });
   }
 
   private isWanted({video, wanted}: Eye): boolean {
@@ -376,7 +384,7 @@ class Visit {
   private async open(eye: Eye, streams: Seen[], facts?: YoutubeFacts): Promise<void> {
     const {video, player: old} = eye;
     eye.state = 'opening';
-    const key = old?.key || crypto.randomUUID();
+    const key = old?.key || newKey();
     const page = /^https?:/.test(location.href) ? location.href : document.baseURI;
     const isAllowed = ask({is: 'open', key, page, sort: streams[0].sort as Sort, isAgain: !!old});
     const more = [...new Set(streams.filter((s) => s.sort === 'hls').flatMap((s) => siblingsOf(s.url)))];

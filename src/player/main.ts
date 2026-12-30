@@ -16,7 +16,9 @@ let hasBegun = false;
 addEventListener('message', async ({data, ports, source}: MessageEvent<ToPlayer>) => {
   if (source !== parent || parent === window || data?.is !== 'begin' || hasBegun) return;
   // Any website can put this page into a frame. Only our own script knows the key.
-  const [isOurs] = await Promise.all([api.runtime.sendMessage({is: 'check', key: data.key} satisfies ToBackground), settings]);
+  const ask = () => api.runtime.sendMessage({is: 'check', key: data.key} satisfies ToBackground);
+  // The browser may be putting the background to sleep just now. Asking again wakes it.
+  const [isOurs] = await Promise.all([ask().catch(ask).catch(() => false), settings]);
   if (isOurs !== true || hasBegun) return;
   hasBegun = true;
   await player.begin(data.about, data.streams, data.video, ports[0], ports[1]);

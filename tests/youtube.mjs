@@ -71,6 +71,6 @@ if (p) {
   console.log('      status', JSON.stringify(await p.run('player.status')));
 }
 console.log([...tab.errors.filter((e) => /ReelAhead|extension/.test(e)), ...tab.said.filter((s) => /ReelAhead/.test(s))].join('\n'));
+failed += await b.close();
 console.log(failed ? `${failed} wrong` : 'all right');
-await b.close();
 Deno.exit(failed ? 1 : 0);

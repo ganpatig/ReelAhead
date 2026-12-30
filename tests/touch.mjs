@@ -128,7 +128,7 @@ await touch('touchEnd', []);
 await sleep(500);
 check('Up and down on the picture moves the page', await tab.run('scrollY') > 60, `${await tab.run('scrollY')} px`);
 check('No errors', !tab.errors.length, tab.errors.join(' '));
+failed += await b.close();
 console.log(failed ? `${failed} wrong` : 'all right');
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);

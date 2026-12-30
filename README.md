@@ -9,7 +9,7 @@ For Microsoft Edge, Google Chrome, Firefox and Kiwi Browser on Android.
 ## What it does
 
 - **Takes the place of the website's player**, exactly where that was. If ReelAhead can't play something, the website's own player just goes on.
-- **Loads as far ahead as you allow**, from 250 MB up to 1 TB. The video waits on the disk, not in memory, and is removed when you close the page.
+- **Loads as far ahead as you allow**, from 250 MB up to 1 TB. Once the rest is there, what you skipped comes too, until you have the whole video. It waits on the disk, not in memory, and is removed when you close the page.
 - **Shows how far you are safe.** The timeline is a strip of film whose frames light up as they arrive, and "10 min ahead" says how long the connection could be gone.
 - **Picks the best quality** that your connection can carry and your screen can show, or always the one you choose. On YouTube too, up to 2160p.
 - **Shows the exact picture** for any moment on the timeline.
@@ -92,7 +92,7 @@ This writes `dist/chromium`, `dist/firefox` and a package for each. It takes abo
 
 ## Testing it
 
-The tests start browsers of their own, open pages that behave like real video sites, and read from the picture which frame is shown. They need [Deno](https://deno.com), ffmpeg, Edge, and Firefox Developer Edition.
+The tests start browsers of their own, open pages that behave like real video sites, and read from the picture which frame is shown. A test also fails if the browser itself lists an error of the extension. They need [Deno](https://deno.com), ffmpeg, Edge, and Firefox Developer Edition.
 
 ```
 npm install --prefix tools hls.js

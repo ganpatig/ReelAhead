@@ -90,7 +90,8 @@ declare namespace ext {
     };
     action: {
       onClicked: Event<(tab: Tab) => void>;
-      setIcon(options: {tabId?: number; path: Record<string, string>}): Promise<void>;
+      /** `done` instead of the promise. Only in Chromium. */
+      setIcon(options: {tabId?: number; path: Record<string, string>}, done?: () => void): Promise<void>;
       setTitle(options: {tabId?: number; title: string}): Promise<void>;
       setPopup(options: {popup: string}): Promise<void>;
       setBadgeText(options: {tabId?: number; text: string}): Promise<void>;

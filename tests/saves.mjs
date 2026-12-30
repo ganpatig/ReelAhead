@@ -43,7 +43,7 @@ await Promise.all(Array.from({length: lanes}, (_, i) => i).map(async (lane) => {
     await tab.shut();
   }
 }));
-await b.close();
+failed += await b.close();
 await site.stop();
 // Now the files, several at a time.
 await Promise.all(results.map(async (r) => {

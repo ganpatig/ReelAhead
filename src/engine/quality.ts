@@ -24,7 +24,8 @@ export class Judge {
 
   static mime(a: About): string {
     const codec = a.codecs?.split(',')[0].trim() || '';
-    return mimeOf('video', /^(vp8|vp9)$/.test(codec) || /webm/.test(a.label || '') ? 'webm' : 'mp4', codec);
+    // By its short name alone, Chromium says of VP9 that no device can play it.
+    return mimeOf('video', /^(vp8|vp9)$/.test(codec) || /webm/.test(a.label || '') ? 'webm' : 'mp4', codec === 'vp9' ? 'vp09.00.51.08' : codec);
   }
 
   /** Asks the browser about each of them. */

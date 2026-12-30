@@ -73,7 +73,7 @@ function film(gb: number): HTMLElement {
 function loading(): HTMLElement[] {
   let strip = film(settings.ahead);
   const index = SIZES.findIndex((s) => s >= settings.ahead);
-  const r = wide(row('How far it may load ahead', 'It is kept on the disk and removed when you close the video. It never takes the last 2 GB of the disk.',
+  const r = wide(row('How far it may load ahead', 'What you skip is loaded last. All of it is kept on the disk and removed when you close the video. It never takes the last 2 GB of the disk.',
       slide('How far it may load ahead', index < 0 ? SIZES.length - 1 : index, [0, SIZES.length - 1, 1], (i) => sizeName(SIZES[i]), (i) => void save({ahead: SIZES[i]}), (i) => {
         const next = film(SIZES[i]);
         strip.replaceWith(next);

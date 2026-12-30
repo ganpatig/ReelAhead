@@ -28,7 +28,7 @@ export async function launch(build, {userAgent, args = [], temp, isVisible = fal
   const child = new Deno.Command(EDGE, {
     args: [...(isVisible ? [] : ['--headless=new']), `--user-data-dir=${profile}`, '--remote-debugging-port=0', '--no-first-run', '--no-default-browser-check', '--disable-sync',
       '--disable-features=DisableLoadExtensionCommandLineSwitch,Translate,msEdgeWelcomePage', ...(build ? [`--load-extension=${build.replaceAll('/', '\\')}`] : []),
-      '--autoplay-policy=no-user-gesture-required', ...(hasSound ? [] : ['--mute-audio']), '--window-size=1280,860', ...(userAgent ? [`--user-agent=${userAgent}`] : []), ...args, 'about:blank'],
+      ...(hasSound ? ['--autoplay-policy=no-user-gesture-required'] : ['--mute-audio']), '--window-size=1280,860', '--host-resolver-rules=MAP *.example.test 127.0.0.1', ...(userAgent ? [`--user-agent=${userAgent}`] : []), ...args, 'about:blank'],
     stdout: 'null', stderr: 'null',
   }).spawn();
   // A test that fails half-way must not leave its browser behind.

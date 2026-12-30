@@ -15,6 +15,7 @@ const jobs = [
   ['controls', edge, ...site, 'switches', 'keys', 'menus'], ['controls', edge, ...site, 'places', 'site', 'update'],
   ['moments', 'edge', edge, ...site, 'jumps'], ['moments', 'edge', edge, ...site, 'starts'], ['moments', 'edge', edge, ...site, 'takeovers'],
   ['moments', 'firefox', firefox, ...site, 'jumps'], ['moments', 'firefox', firefox, ...site, 'starts'],
+  ['whole', 'edge', edge, media, temp], ['whole', 'firefox', firefox, media, temp, 'kinds'], ['whole', 'firefox', firefox, media, temp, 'order', 'room', 'quality', 'live', 'thrifty'],
   ['saves', edge, ...site], ['trouble', edge, ...site], ['touch', edge, ...site], ['youtube-like', edge, media, temp], ['firefox', firefox, ...site], ['firefox', firefox, ...site, 'private'],
 ];
 const began = performance.now();

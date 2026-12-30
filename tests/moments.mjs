@@ -113,7 +113,7 @@ if (part === 'takeovers') {
     }
   }));
 }
+failed += await b.close();
 console.log(failed ? `${failed} wrong` : 'all right');
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);

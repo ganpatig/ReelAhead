@@ -18,6 +18,17 @@ await Promise.all(Array.from({length: lanes}, (_, i) => i).map(async (lane) => {
     const {said} = tab;
     const began = performance.now();
     const see = () => tab.run(`(() => { const v = document.querySelector('video'); return {t: v.currentTime, ready: v.readyState, d: v.duration, w: v.videoWidth, h: v.videoHeight, isSeeking: v.seeking, isEnded: v.ended, n: v.videoWidth && v.readyState >= 2 ? (${READ_NUMBER})(v) : -1, why: v.error?.message}; })()`);
+    /** On a busy computer it takes a while until the clock and the picture stand still. */
+    const seeStill = async () => {
+      let last = await see();
+      for (let i = 0; i < 12; i++) {
+        await sleep(60);
+        const s = await see();
+        if (s.t === last.t && s.n === last.n) break;
+        last = s;
+      }
+      return last;
+    };
     let now = null;
     const ready = await waitFor(async () => (now = await see())?.ready >= 3, 9000, 20);
     const first = Math.round(performance.now() - began);
@@ -38,8 +49,7 @@ await Promise.all(Array.from({length: lanes}, (_, i) => i).map(async (lane) => {
       const from = now.t;
       if (!await waitFor(async () => (now = await see()).t > from + 1, 5000, 50)) problems.push(`does not go on from ${from}`);
       await tab.run(`document.querySelector('video').pause()`);
-      await sleep(80);
-      now = await see();
+      now = await seeStill();
       // Firefox stops its clock a moment before the picture.
       if (!isRight(now, kind === 'firefox' ? 2 : 1)) problems.push(`picture ${now.n} at ${now.t} after a second`);
       // It begins where the others are, not with the oldest that is still to be had.
@@ -83,7 +93,25 @@ await Promise.all(Array.from({length: lanes}, (_, i) => i).map(async (lane) => {
     await tab.shut();
   }
 }));
+// Many websites, YouTube among them, only say "vp9". What the device makes of that decides
+// whether anything above 1080 lines is taken there.
+if (kind === 'edge' && !only.length) {
+  const tab = await openStream(b, `http://127.0.0.1:${site.port}${CASES.hls.url}`, 'hls');
+  const engine = await waitFor(async () => (await b.frames(tab)).find((f) => f.url.includes('engine.js')), 6000);
+  await waitFor(() => tab.run('!!player.movie'), 6000);
+  const {got, wanted} = await engine.run(`(async () => {
+    const reel = (height, codecs) => ({about: {kind: 'video', width: height * 16 / 9, height, fps: 30, rate: height * 5000, codecs}});
+    const all = [reel(1080, 'avc1.640028'), reel(1440, 'vp9')];
+    const judge = new engine.judge.constructor(2160);
+    await judge.learn(all);
+    const r = await navigator.mediaCapabilities.decodingInfo({type: 'media-source', video: {contentType: 'video/webm; codecs="vp09.00.51.08"', width: 2560, height: 1440, bitrate: 7.2e6, framerate: 30}});
+    return {got: judge.choose(all, 'auto', 1e9).about.height, wanted: r.smooth ? 1440 : 1080};
+  })()`);
+  if (got !== wanted) failed++;
+  console.log(`${got === wanted ? 'ok   ' : 'WRONG'} ${'the choice'.padEnd(13)} takes ${got} lines, and this device can show ${wanted}`);
+  await tab.shut();
+}
+failed += await b.close();
 console.log(failed ? `${failed} of ${names.length} wrong` : `all ${names.length} right`);
-await b.close();
 await site.stop();
 Deno.exit(failed ? 1 : 0);
