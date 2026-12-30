@@ -1,0 +1,35 @@
+body {
+  min-width: 280px;
+  margin: 0;
+  padding: 8px;
+  background: var(--page);
+  font-size: 16px;
+  line-height: 24px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  text-align: left;
+}
+.row:hover {
+  background: var(--hover);
+}
+.row span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.row small {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--quiet);
+}
+.row:disabled {
+  opacity: .45;
+}

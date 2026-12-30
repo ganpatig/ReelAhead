@@ -1,0 +1,130 @@
+/* The colors and sizes of Windows 11 and Edge, light and dark. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f3f3f3, #202020);
+  --card: light-dark(#fbfbfb, #2b2b2b);
+  --raised: light-dark(#ffffff, #2c2c2c);
+  --hover: light-dark(#0000000a, #ffffff0f);
+  --press: light-dark(#00000006, #ffffff0a);
+  --line: light-dark(#00000014, #ffffff14);
+  --edge: light-dark(#0000005c, #ffffff8b);
+  --text: light-dark(#1b1b1b, #ffffff);
+  --quiet: light-dark(#5d5d5d, #c8c8c8);
+  --accent: light-dark(#005fb8, #4cc2ff);
+  --on-accent: light-dark(#ffffff, #00253a);
+  --easing: cubic-bezier(.1, .9, .2, 1);
+}
+/* Chromium makes the text in an extension's pages smaller if its body doesn't say otherwise. */
+body {
+  font: 14px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, Roboto, sans-serif;
+  color: var(--text);
+}
+* {
+  box-sizing: border-box;
+}
+button, input, select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg.filled {
+  fill: currentColor;
+  stroke: none;
+}
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* A switch, as in the settings of Windows. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 20px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  transition: background .12s, border-color .12s;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--edge);
+  transition: transform .18s var(--easing), background .12s;
+}
+.switch[aria-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.switch[aria-checked="true"]::after {
+  transform: translateX(20px);
+  background: var(--on-accent);
+}
+.switch:disabled {
+  opacity: .4;
+}
+
+/* A slider. How far it is comes from --at, in percent. */
+input[type="range"] {
+  appearance: none;
+  height: 20px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--at, 0%), var(--edge) var(--at, 0%));
+}
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--accent) var(--at, 0%), var(--edge) var(--at, 0%));
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border: 5px solid var(--raised);
+  border-radius: 9px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 3px #0005;
+}
+input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 5px solid var(--raised);
+  border-radius: 9px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--line), 0 1px 3px #0005;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: .01s !important;
+    animation-duration: .01s !important;
+  }
+}

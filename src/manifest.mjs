@@ -1,0 +1,35 @@
+// What each browser is told about the extension.
+export const VERSION = '1.0.0';
+
+/**
+ * @param target 'chromium' for Edge, Chrome and Kiwi, or 'firefox'
+ * @param background the name of the background's file
+ */
+export function manifestFor(target, background) {
+  const isFirefox = target === 'firefox';
+  const everywhere = ['http://*/*', 'https://*/*'];
+  return {
+    manifest_version: 3,
+    name: 'ReelAhead',
+    version: VERSION,
+    description: 'A better player for the videos on any website. It loads far ahead, so that they never have to stop.',
+    icons: {48: 'icons/48.png', 128: 'icons/128.png'},
+    action: {default_icon: {16: 'icons/on-16.png', 32: 'icons/on-32.png'}, default_title: 'ReelAhead'},
+    background: isFirefox ? {scripts: [background]} : {service_worker: background},
+    options_ui: {page: 'settings/index.html', open_in_tab: true},
+    // Storage for the settings and unlimited for the video that is loaded ahead, scripting to
+    // put the player where a video is, webRequest to notice one, and declarativeNetRequest
+    // so that servers take the player for the website.
+    permissions: ['storage', 'unlimitedStorage', 'scripting', 'webRequest', 'declarativeNetRequestWithHostAccess', 'contextMenus'],
+    host_permissions: everywhere,
+    web_accessible_resources: [{resources: ['player/index.html'], matches: everywhere}],
+    ...(isFirefox ? {
+      browser_specific_settings: {gecko: {id: 'reelahead@extension', strict_min_version: '128.0', data_collection_permissions: {required: ['none']}}, gecko_android: {strict_min_version: '128.0'}},
+    } : {
+      minimum_chrome_version: '116',
+      // Some pages are cut off from other origins. A player there has to agree to that, or its
+      // worker may not start.
+      cross_origin_embedder_policy: {value: 'credentialless'},
+    }),
+  };
+}
