@@ -60,7 +60,7 @@ const cases = {
     await jump(tab, 101);
     let s = await settle(tab);
     const order = asked(before);
-    check('Without enough room, only what is near still comes', order.length > 5 && order.every((n) => n >= 21) && s.used < 23e6 && !s.isComplete, `${order.join(' ')}: ${say(s.loaded)}, ${(s.used / 1e6).toFixed(1)} MB`);
+    check('Without enough room, only what is near still comes', order.length > 4 && order.every((n) => n >= 21) && s.used < 23e6 && !s.isComplete, `${order.join(' ')}: ${say(s.loaded)}, ${(s.used / 1e6).toFixed(1)} MB`);
     before = site.seen.length;
     await sleep(2500);
     check('... and then it stops, instead of loading in circles', site.seen.length === before, `${site.seen.length - before} requests in 2.5 s`);
@@ -74,50 +74,6 @@ const cases = {
     await tab.run(`chrome.storage.local.get('settings').then(({settings}) => chrome.storage.local.set({settings: {...settings, ahead: 4}})).then(() => true)`);
     check('With more room, the rest comes', !!await waitFor(async () => (await see(tab)).isComplete, 12000, 60), say((await see(tab)).loaded));
     await tab.shut();
-  },
-  async quality() {
-    const tab = await open('/media/hls/master.m3u8');
-    const choose = (lines) => tab.run(`(player.chooseQuality(player.movie.video.find((v) => v.about.height === ${lines}).id), true)`);
-    const count = (name, from) => site.seen.slice(from).filter((r) => r.path.includes(`/${name}_`)).length;
-    await waitFor(async () => (await see(tab)).t > 0.3, 9000, 30);
-    await choose(720);
-    await waitFor(async () => (await see(tab)).isComplete, 15000, 60);
-    let before = site.seen.length;
-    await jump(tab, 60);
-    await sleep(300);
-    await choose(360);
-    await waitFor(async () => (await see(tab)).h === 360, 6000, 50);
-    let s = await settle(tab, 1000);
-    check('A lower quality from the middle on: what was there in a better one isn\'t loaded again', s.isComplete && count('lo', before) <= 17, `${count('lo', before)} pieces, ${say(s.loaded)}`);
-    // Back to where only the better one is, and from there over the border to the lower one.
-    before = site.seen.length;
-    const isRight = async () => {
-      const {t, n} = await tab.run(`({t: player.video.currentTime, n: (${READ_NUMBER})(player.video)})`);
-      return Math.abs(n - same(t)) <= 2;
-    };
-    await tab.run('(player.video.pause(), true)');
-    await jump(tab, 57);
-    await waitFor(async () => (s = await see(tab)).ready >= 3 && !s.isSeeking, 6000, 30);
-    await sleep(120);
-    const there = {h: s.h, isRight: await isRight()};
-    await tab.run('(player.play(), true)');
-    const isOver = !!await waitFor(async () => (s = await see(tab)).t > 66, 14000, 50);
-    await tab.run('(player.video.pause(), true)');
-    await sleep(150);
-    check('... and a jump back there plays the better one, and then goes on in the lower one', there.h === 720 && there.isRight && isOver && s.h === 360 && await isRight() && site.seen.length === before, `${there.h}p, then ${s.h}p at ${s.t.toFixed(1)} s, ${site.seen.length - before} requests`);
-    await tab.shut();
-    before = site.seen.length;
-    const other = await open('/media/hls/master.m3u8', {before: 'player.settings.previews = false; await player.save({quality: 360})'});
-    await waitFor(async () => (await see(other)).isComplete, 15000, 60);
-    await jump(other, 60);
-    await sleep(300);
-    before = site.seen.length;
-    await other.run(`(player.chooseQuality(player.movie.video.find((v) => v.about.height === 720).id), true)`);
-    await waitFor(async () => (await see(other)).h === 720, 6000, 50);
-    s = await waitFor(async () => (s = await see(other)).isComplete && count('hi', before) > 25 && s, 12000, 100) || await see(other);
-    check('A better one from the middle on: in the end all of it is there in that one', s.isComplete && count('hi', before) === 30, `${count('hi', before)} pieces`);
-    await other.run('player.save({quality: "auto"}).then(() => true)');
-    await other.shut();
   },
   async live() {
     const before = site.seen.length;

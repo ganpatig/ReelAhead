@@ -4,7 +4,7 @@ import {handle} from './hands.ts';
 import {press} from './keys.ts';
 import {Lines} from './lines.ts';
 import {Menu} from './menu.ts';
-import {main, qualityName, words} from './pages.ts';
+import {main, qualityName, sayFine, words} from './pages.ts';
 import type {Player} from './player.ts';
 import {Strip} from './strip.ts';
 
@@ -210,8 +210,9 @@ export class View {
     const {player} = this;
     const {movie, status} = player;
     if (!movie || movie.isLive || player.film.isPlain) return '';
-    const {ahead} = player;
-    if (status?.isComplete) return 'All of it loaded';
+    const {ahead, range: {from, to}} = player;
+    if (status?.isComplete && movie.video.length > 1) return sayFine(player);
+    if (status?.isComplete || status?.loaded.some(([a, b]) => a < from + 0.3 && b > to - 0.6)) return 'All of it loaded';
     if (ahead < 5) return '';
     return ahead < 90 ? `${Math.floor(ahead / 5) * 5} s ahead` : `${Math.floor(ahead / 60)} min ahead`;
   }
@@ -249,9 +250,10 @@ export class View {
     const rows: [string, string][] = [
       ['Picture', `${video.videoWidth} × ${video.videoHeight}${about?.fps ? `, ${Math.round(about.fps)} a second` : ''}`],
       ['Quality', `${qualityName(about)}${status?.isAuto ? ', chosen automatically' : ''}`],
+      ['Loaded in it', movie && movie.video.length > 1 && !movie.isLive ? sayFine(player) : ''],
       ['Format', `${movie?.how || ''}${about?.codecs ? `, ${about.codecs}` : ''}`],
       ['Ahead', `${Math.round(player.ahead)} s`],
-      ['Loaded', status ? `${size(status.used)} of up to ${size(status.limit)}, ${status.isOnDisk ? 'on the disk' : 'in memory'}` : 'by the browser'],
+      ['Loaded', status ? `${size(status.used)} of up to ${size(status.limit)}, ${status.isOnDisk ? 'on the disk' : 'in memory'}${status.isFull ? ', full' : ''}` : 'by the browser'],
       ['Connection', status?.speed ? `${(status.speed / 1e6).toFixed(1)} Mbit/s, ${status.requests} at a time` : '–'],
       ['Left out', quality ? `${quality.droppedVideoFrames} of ${quality.totalVideoFrames} pictures` : '–'],
     ];

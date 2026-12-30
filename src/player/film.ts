@@ -100,7 +100,7 @@ export class Film {
     const {video} = this;
     // Until then the engine knows better where to begin.
     if (!this.movie) return;
-    this.send({is: 'time', at: video.currentTime, isPlaying: !video.paused, isWaiting});
+    this.send({is: 'time', at: video.currentTime, isPlaying: !video.paused, isWaiting, pace: video.playbackRate});
   }
 
   private hear(m: FromEngine): void {

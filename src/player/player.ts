@@ -435,8 +435,19 @@ export class Player {
 
   // Which one of several.
 
+  /** The quality that is shown. In automatic mode, another one may be loaded already. */
   get current(): Choice | undefined {
-    return this.movie?.video.find((v) => v.id === this.status?.video);
+    const {movie, status, video: {videoWidth: w, videoHeight: h}} = this;
+    const wanted = movie?.video.find((v) => v.id === status?.video);
+    const isShown = ({about: {width, height}}: Choice): boolean => height === h && (!width || width === w);
+    return !status?.isAuto || !wanted || isShown(wanted) ? wanted : movie!.video.find(isShown) || wanted;
+  }
+
+  /** How much of the video is there as good as it is going to get, from 0 to 1. */
+  get finePart(): number {
+    const fine = this.status?.fine || [];
+    const {from, to} = this.range;
+    return to > from ? fine.reduce((sum, [a, b]) => sum + Math.max(0, Math.min(b, to) - Math.max(a, from)), 0) / (to - from) : 0;
   }
 
   get currentSound(): Choice | undefined {

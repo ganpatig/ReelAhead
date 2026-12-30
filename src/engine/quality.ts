@@ -87,12 +87,13 @@ export class Judge {
     const all = this.best(reels);
     if (!all.length) return undefined;
     if (typeof wanted === 'number') return all.filter((r) => linesOf(r.about) <= wanted * 1.1).at(-1) || all[0];
-    // The first one that fills the screen is enough.
-    const enough = all.findIndex((r) => linesOf(r.about) >= this.screen * 0.98);
+    // The first one that fills the screen is enough. The best is 4K at least, if there is that.
+    const most = wanted === 'best' ? Math.max(this.screen, 2160) : this.screen;
+    const enough = all.findIndex((r) => linesOf(r.about) >= most * 0.98);
     let seen = enough < 0 ? all : all.slice(0, enough + 1);
-    if (wanted === 'best') return seen.at(-1);
     const smooth = seen.filter((r) => this.known.get(Judge.key(r.about))?.isSmooth ?? true);
     if (smooth.length) seen = smooth;
+    if (wanted === 'best') return seen.at(-1);
     const budget = speed ? speed * 0.85 : 0;
     const fits = seen.filter((r) => budget ? (r.about.rate || 0) <= budget : linesOf(r.about) <= Math.max(known, 720));
     return fits.at(-1) || (budget ? seen[0] : seen.find((r) => linesOf(r.about) >= 360) || seen[0]);

@@ -23,7 +23,7 @@ self.onmessage = ({data}: MessageEvent<ToEngine>): void => {
       void engine.open();
       break;
     }
-    case 'time': engine?.time(data.at, data.isPlaying, data.isWaiting); break;
+    case 'time': engine?.time(data.at, data.isPlaying, data.isWaiting, data.pace); break;
     case 'seek': engine?.seek(data.at); break;
     case 'choose': void engine?.choose(data.kind, data.id); break;
     case 'wishes': engine?.wish(data.wishes); break;

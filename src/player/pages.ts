@@ -22,12 +22,26 @@ export function qualityName(about: About | undefined): string {
 
 const rateOf = (about: About): string => about.rate ? `${(about.rate / 1e6).toFixed(about.rate < 1e7 ? 1 : 0)} Mbit/s` : '';
 
+/** How much of the video is there in the quality that all of it is going to have. */
+export function sayFine(p: Player): string {
+  const {movie, status, finePart} = p;
+  const aim = qualityName(movie?.video.find((v) => v.id === status?.aim)?.about);
+  return !aim ? '' : status!.isComplete || finePart > 0.995 ? `All of it in ${aim}` : `${Math.floor(finePart * 100)} % in ${aim} so far`;
+}
+
 function quality(p: Player): Page {
   const {movie, status} = p;
   const all = [...movie?.video || []].reverse();
+  const fine = all.length > 1 && !movie?.isLive ? sayFine(p) : '';
   return {title: 'Quality', items: [
     {is: 'choice', name: 'Automatic', note: status?.isAuto ? qualityName(p.current?.about) : '', isOn: !!status?.isAuto, pick: () => p.chooseQuality(null)},
     ...all.map((v): Item => ({is: 'choice', name: qualityName(v.about), note: rateOf(v.about), isOn: !status?.isAuto && v.id === status?.video, pick: () => p.chooseQuality(v.id)})),
+    ...(fine ? [{is: 'line'}, {is: 'text', text: `Loaded: ${fine[0].toLowerCase()}${fine.slice(1)}`}] satisfies Item[] : []),
+    ...(status?.isFull ? [
+      ...(fine ? [] : [{is: 'line'} as Item]),
+      {is: 'text', text: `There is no room for more: the ${size(status.limit)} for loading ahead are full.`},
+      {is: 'action', icon: 'settings', name: 'Allow more', run: () => openSettings()},
+    ] satisfies Item[] : []),
   ]};
 }
 
@@ -120,6 +134,8 @@ function repeat(p: Player): Page {
   ]};
 }
 
+const openSettings = (): void => void api.runtime.sendMessage({is: 'settings page'}).catch(() => {});
+
 function more(p: Player, info: () => void): Page {
   return {title: 'More', items: [
     {is: 'page', icon: 'repeat', name: 'Repeat', value: p.loop ? 'A part' : p.video.loop ? 'On' : 'Off', open: () => repeat(p)},
@@ -128,7 +144,7 @@ function more(p: Player, info: () => void): Page {
       {is: 'action', icon: 'corner', name: p.place === 'corner' ? 'Back to its place' : 'Keep it in the corner', run: () => p.toggleCorner()} as Item,
     ] : []),
     {is: 'action', icon: 'info', name: 'What is playing', note: 'I', run: info},
-    {is: 'action', icon: 'settings', name: 'All settings', run: () => void api.runtime.sendMessage({is: 'settings page'}).catch(() => {})},
+    {is: 'action', icon: 'settings', name: 'All settings', run: () => openSettings()},
   ]};
 }
 

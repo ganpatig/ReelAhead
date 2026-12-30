@@ -15,7 +15,8 @@ const jobs = [
   ['controls', edge, ...site, 'switches', 'keys', 'menus'], ['controls', edge, ...site, 'places', 'site', 'update'],
   ['moments', 'edge', edge, ...site, 'jumps'], ['moments', 'edge', edge, ...site, 'starts'], ['moments', 'edge', edge, ...site, 'takeovers'],
   ['moments', 'firefox', firefox, ...site, 'jumps'], ['moments', 'firefox', firefox, ...site, 'starts'],
-  ['whole', 'edge', edge, media, temp], ['whole', 'firefox', firefox, media, temp, 'kinds'], ['whole', 'firefox', firefox, media, temp, 'order', 'room', 'quality', 'live', 'thrifty'],
+  ['whole', 'edge', edge, media, temp], ['whole', 'firefox', firefox, media, temp, 'kinds'], ['whole', 'firefox', firefox, media, temp, 'order', 'room', 'live', 'thrifty'],
+  ...[['edge', edge], ['firefox', firefox]].flatMap((which) => [['picked', 'smooth', 'automatic'], ['slowly', 'tooslow', 'still'], ['room', 'missing', 'anything:1', 'anything:21']].map((cases) => ['quality', ...which, media, temp, ...cases])),
   ['saves', edge, ...site], ['trouble', edge, ...site], ['touch', edge, ...site], ['youtube-like', edge, media, temp], ['firefox', firefox, ...site], ['firefox', firefox, ...site, 'private'],
 ];
 const began = performance.now();
@@ -24,7 +25,7 @@ const run = async ([name, ...args]) => {
   const started = performance.now();
   const {code, stdout, stderr} = await new Deno.Command(Deno.execPath(), {args: ['run', '-A', `${here}${name}.mjs`, ...args], stdout: 'piped', stderr: 'piped'}).output();
   const lines = (new TextDecoder().decode(stdout) + new TextDecoder().decode(stderr)).trimEnd().split('\n');
-  const what = [name, ...args.filter((a) => !/[\\/]/.test(a))].join(' ');
+  const what = [name, ...args.filter((a) => !/[\\/]/.test(a))].join(' ').replaceAll(':', ' ');
   if (code) failed++;
   await Deno.writeTextFile(`${temp}/${what}.txt`, lines.join('\n'));
   console.log(`${code ? 'WRONG' : 'ok   '} ${what.padEnd(34)} ${String(Math.round((performance.now() - started) / 1000)).padStart(3)} s   ${code ? '' : lines.at(-1)}`);

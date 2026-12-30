@@ -56,11 +56,12 @@ await Promise.all(Array.from({length: lanes}, (_, i) => i).map(async (lane) => {
       if (!await waitFor(async () => (state = await found.f.run(STATE)).t > from + 0.8, 5000, 60)) problems.push(`stands still at ${from}`);
       line = `${state.w}x${state.h} ${state.d} s, qualities ${state.qualities}, ${Math.round(performance.now() - began)} ms after the click`;
       if (name === 'qualities') {
-        // Every one of them can be played. It starts with 480p, so that is there already.
+        // Every one of them can be played. It starts with 480p, so that is there already, and
+        // the best one for this screen may be too.
         for (const lines of [1080, 240, 720]) {
-          site.seen.length = 0;
           await found.f.run(`(player.chooseQuality(player.movie.video.find((v) => v.about.height === ${lines})?.id ?? null), true)`);
           if (!await waitFor(() => site.seen.some((s) => s.query === `?q=${lines}`), 5000, 50)) problems.push(`${lines}p is not loaded when it is picked`);
+          if (!await waitFor(async () => (await found.f.run('player.status')).video === await found.f.run(`player.movie.video.find((v) => v.about.height === ${lines})?.id`), 4000, 50)) problems.push(`${lines}p is not used when it is picked`);
         }
       }
       if ((await playersIn(b, tab)).length > 1) problems.push('more than one player');

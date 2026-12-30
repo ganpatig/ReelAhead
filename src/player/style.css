@@ -2,6 +2,8 @@
   /* Over a picture it is always dark. */
   color-scheme: dark;
   --here: #ffffffa6;
+  /* It is there, but not as good as it is going to get. */
+  --lower: #ffffff60;
   --missing: #ffffff38;
 }
 html, body, main {

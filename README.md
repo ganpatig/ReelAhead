@@ -11,7 +11,7 @@ For Microsoft Edge, Google Chrome, Firefox and Kiwi Browser on Android.
 - **Takes the place of the website's player**, exactly where that was. If ReelAhead can't play something, the website's own player just goes on.
 - **Loads as far ahead as you allow**, from 250 MB up to 1 TB. Once the rest is there, what you skipped comes too, until you have the whole video. It waits on the disk, not in memory, and is removed when you close the page.
 - **Shows how far you are safe.** The timeline is a strip of film whose frames light up as they arrive, and "10 min ahead" says how long the connection could be gone.
-- **Picks the best quality** that your connection can carry and your screen can show, or always the one you choose. On YouTube too, up to 2160p.
+- **Picks the best quality** that your connection can carry. Once everything is loaded, it brings the whole video up to the best that your screen can show. Or you choose one, and never see less than that. The timeline shows which parts are there in it already. On YouTube too, up to 2160p.
 - **Shows the exact picture** for any moment on the timeline.
 - **Saves videos** as one MP4 file, without converting them, where the website allows it.
 - Subtitles from the website or from a file of yours (SRT, VTT, ASS, TTML), several languages, any speed, louder sound, clearer voices, brightness and contrast, repeating a part, picture in picture, and keys for everything.

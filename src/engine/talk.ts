@@ -61,11 +61,18 @@ export interface Opened {
 }
 
 export interface Status {
-  /** What is loaded, as stretches of time. */
+  /** What can be played without waiting, as stretches of time. */
   loaded: Ranges;
+  /** What is there in any quality, and what is as good as all of it is going to get. */
+  there: Ranges;
+  fine: Ranges;
+  /** The quality that all of it is going to have. */
+  aim: number | null;
   /** Bytes. */
   used: number;
   limit: number;
+  /** There is no room for what is still missing. */
+  isFull: boolean;
   isOnDisk: boolean;
   speed: number;
   requests: number;
@@ -79,7 +86,7 @@ export interface Status {
 
 export type ToEngine =
   | {is: 'open'; task: Task; page: MessagePort | null; sink: MessagePort | null}
-  | {is: 'time'; at: number; isPlaying: boolean; isWaiting: boolean}
+  | {is: 'time'; at: number; isPlaying: boolean; isWaiting: boolean; pace: number}
   | {is: 'seek'; at: number}
   | {is: 'choose'; kind: Kind; id: number | null}
   | {is: 'wishes'; wishes: Wishes}

@@ -73,7 +73,7 @@ function film(gb: number): HTMLElement {
 function loading(): HTMLElement[] {
   let strip = film(settings.ahead);
   const index = SIZES.findIndex((s) => s >= settings.ahead);
-  const r = wide(row('How far it may load ahead', 'What you skip is loaded last. All of it is kept on the disk and removed when you close the video. It never takes the last 2 GB of the disk.',
+  const r = wide(row('How far it may load ahead', 'What you skip is loaded last. All of it is kept on the disk and removed when you close the video. An hour in 4K can take 8 GB or more. The last 2 GB of the disk always stay free.',
       slide('How far it may load ahead', index < 0 ? SIZES.length - 1 : index, [0, SIZES.length - 1, 1], (i) => sizeName(SIZES[i]), (i) => void save({ahead: SIZES[i]}), (i) => {
         const next = film(SIZES[i]);
         strip.replaceWith(next);
@@ -84,7 +84,7 @@ function loading(): HTMLElement[] {
     r,
     row('Requests at a time', 'More can be faster if a server is slow. Automatic takes six, and three once there is plenty.',
         choose('Requests at a time', settings.connections, [[0, 'Automatic'], [1, '1'], [2, '2'], [4, '4'], [6, '6'], [8, '8'], [12, '12'], [16, '16']], (v) => void save({connections: v}))),
-    row('Quality to start with', 'Automatic takes the best quality that your connection can carry and your screen can show.',
+    row('Quality to start with', 'Automatic goes by your connection at first. Once everything is loaded, it brings all of it up to the best that your screen can show. If you choose a quality, you never see less than what you chose.',
         choose('Quality to start with', settings.quality, [['auto', 'Automatic'], ['best', 'Always the best'], [2160, '2160p'], [1440, '1440p'], [1080, '1080p'], [720, '720p'], [480, '480p']], (v) => void save({quality: v}))),
   ];
 }

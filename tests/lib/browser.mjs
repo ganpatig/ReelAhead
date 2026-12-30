@@ -40,6 +40,8 @@ export async function start(kind, build, options) {
     complaints = await listErrors(b);
     // That makes it start anew.
     if (!await started(worker.targetId)) throw new Error('The extension did not start again');
+    // The browser may have tried to start it in the middle of that.
+    await complaints.clear();
     await edge.sleep(300);
   }
   // Frames of other origins are pages of their own to the browser. They are all attached to.
@@ -102,11 +104,12 @@ async function listErrors(b) {
     await chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode: true});
     await chrome.developerPrivate.updateExtensionConfiguration({extensionId: '${b.id}', errorCollection: true});
   })()`);
-  return () => run(`(async () => {
+  const read = () => run(`(async () => {
     const e = await chrome.developerPrivate.getExtensionInfo('${b.id}');
     if (!e.errorCollection.isActive) return ['errors are not collected'];
     return [...e.manifestErrors.map((m) => m.message), ...e.runtimeErrors.map((r) => r.severity + ': ' + r.message + ' (' + [r.stackTrace?.[0]?.functionName, 'in', r.source.replace('${b.base}', ''), 'on', r.contextUrl].filter(Boolean).join(' ') + ')')];
   })()`);
+  return Object.assign(read, {clear: () => run(`chrome.developerPrivate.deleteExtensionErrors({extensionId: '${b.id}'}).then(() => true)`)});
 }
 
 /** Closes a browser. @returns how much it had to complain about in the extension */
@@ -123,10 +126,11 @@ export const playersIn = async (b, tab) => (await b.frames(tab)).filter((f) => f
 export const STATE = `(() => { const v = document.querySelector('video'); const p = window.player; return {t: v.currentTime, ready: v.readyState, w: v.videoWidth, h: v.videoHeight, isPaused: v.paused, isMuted: v.muted, d: v.duration === Infinity ? -1 : v.duration, isShown: p?.isShown, how: p?.movie?.how, qualities: p?.movie?.video.map((q) => q.about.height).join(), words: p?.words.map((w) => w.name + ':' + w.cues.length).join(), problem: p?.problem, isComplete: p?.status?.isComplete, ahead: p?.ahead}; })()`;
 
 /** Opens the player's own page with a stream in it, without a website around it. */
-export async function openStream(b, url, sort, {isPlaying = false, before = ''} = {}) {
+export async function openStream(b, url, sort, {isPlaying = false, before = '', at = 0} = {}) {
   const tab = await b.own('player/index.html');
   await edge.waitFor(() => tab.run('!!window.player').catch(() => false), 5000);
-  await tab.run(`(async () => { ${before}; player.isShown = true; player.start = {at: 0, isPlaying: ${isPlaying}, isMuted: true, speed: 1}; await player.open([{url: ${JSON.stringify(url)}, sort: '${sort}'}], 0, 0, 0, null); return true; })()`);
+  // The player reads its settings first. Whoever changes one before that changes nothing.
+  await tab.run(`(async () => { await chrome.storage.local.get('settings'); ${before}; player.isShown = true; player.start = {at: ${at}, isPlaying: ${isPlaying}, isMuted: true, speed: 1}; await player.open([{url: ${JSON.stringify(url)}, sort: '${sort}'}], ${at}, 0, 0, null); return true; })()`);
   return tab;
 }
 
@@ -138,7 +142,7 @@ export async function engines(b, tab) {
   all.push('background ' + (t ? await b.raw.evaluate(await b.raw.attach(t.targetId), `(async () => JSON.stringify({age: Math.round(performance.now()), kept: await chrome.storage.local.get(['on', 'off']), isListening: chrome.webRequest.onResponseStarted.hasListeners(), tabs: (await chrome.tabs.query({})).map((t) => [t.id, t.url, t.active, t.status]), session: Object.fromEntries(Object.entries(await chrome.storage.session.get()).map(([k, v]) => [k, Array.isArray(v) ? v.map((s) => [s.url?.slice(-30), s.sort, s.frame, s.at]) : v]))}))()`).catch((e) => e.message) : 'is asleep'));
   for (const f of await b.frames(tab)) {
     if (f.url.startsWith(`${b.base}player/index.html`)) all.push('player ' + await f.run(`(() => { const v = document.querySelector('video'); return JSON.stringify({t: v.currentTime, ready: v.readyState, isSeeking: v.seeking, isPaused: v.paused, w: v.videoWidth, isShown: player.isShown, movie: !!player.movie, start: player.start, problem: player.problem, buffered: Array.from({length: v.buffered.length}, (_, i) => [v.buffered.start(i), v.buffered.end(i)])}); })()`).catch((e) => e.message));
-    if (f.url.includes('engine.js')) all.push('engine ' + await f.run(`(() => { const e = engine; const i = e.video?.indexAt(e.at) ?? 0; return JSON.stringify({at: e.at, videoFrom: e.videoFrom, isWired: e.isWired, isOver: e.stop.signal.aborted, movie: e.movie?.how, jobs: [...e.jobs.values()].map((j) => [j.piece.start, j.got]), lanes: [...e.feeder?.lines.values() || []].map((l) => ({lane: l.lane, reel: l.reel.id, ranges: l.ranges, fed: [...l.fed].map((p) => p.start.toFixed(2)).join(), cut: l.cut, isBusy: l.isBusy, isDone: l.isDone, ahead: l.ahead})), pieces: e.video?.pieces.slice(Math.max(0, i - 1), i + 3).map((p) => [p.start, p.end, p.parts.map((x) => x.state).join(), p.got?.video?.start, p.got?.audio?.start])}); })()`).catch((e) => e.message));
+    if (f.url.includes('engine.js')) all.push('engine ' + await f.run(`(() => { const e = engine; const i = e.video?.indexAt(e.at) ?? 0; return JSON.stringify({at: e.at, videoFrom: e.videoFrom, isWired: e.isWired, isOver: e.stop.signal.aborted, movie: e.movie?.how, jobs: [...e.jobs.values()].map((j) => [j.piece.start, j.got]), lanes: [...e.feeder?.lines.values() || []].map((l) => ({lane: l.lane, reel: l.reel.id, ranges: l.ranges, fed: [...l.fed].map(([p, r]) => r.about.height + ':' + p.start.toFixed(2)).join(), cut: l.cut, isBusy: l.isBusy, isDone: l.isDone, ahead: l.ahead})), pieces: e.video?.pieces.slice(Math.max(0, i - 1), i + 3).map((p) => [p.start, p.end, p.parts.map((x) => x.state).join(), p.got?.video?.start, p.got?.audio?.start])}); })()`).catch((e) => e.message));
   }
   return all.join('\n          ');
 }

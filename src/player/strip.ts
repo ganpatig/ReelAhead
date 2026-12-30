@@ -4,6 +4,24 @@ import type {Player} from './player.ts';
 
 const PREVIEW = 208;
 
+type Ranges = [from: number, to: number][];
+
+/** What is there, cut up into what is as good as it is going to get and what isn't yet. */
+function levels(there: Ranges, fine: Ranges): [from: number, to: number, isFine: boolean][] {
+  const all: [number, number, boolean][] = [];
+  for (const [a, b] of there) {
+    let at = a;
+    for (const [c, d] of fine) {
+      if (d <= at || c >= b) continue;
+      if (c > at) all.push([at, c, false]);
+      all.push([Math.max(at, c), Math.min(b, d), true]);
+      at = d;
+    }
+    if (at < b) all.push([at, b, false]);
+  }
+  return all;
+}
+
 export class Strip {
   private readonly loaded = h('i', {class: 'loaded'});
   private readonly played = h('i', {class: 'played'});
@@ -118,9 +136,12 @@ export class Strip {
     const length = to - from;
     if (!(length > 0)) return;
     if (!this.isHeld) this.place(Math.max(0, Math.min(1, (player.at - from) / length)));
-    const stops = player.film.loaded.map(([a, b]) => {
+    const {loaded} = player.film;
+    const {there = loaded, fine = loaded} = player.status || {};
+    const stops = levels(there, fine).map(([a, b, isFine]) => {
       const [x, y] = [a, b].map((t) => (Math.max(0, Math.min(1, (t - from) / length)) * 100).toFixed(2));
-      return `transparent ${x}%,var(--here) ${x}%,var(--here) ${y}%,transparent ${y}%`;
+      const color = isFine ? 'var(--here)' : 'var(--lower)';
+      return `transparent ${x}%,${color} ${x}%,${color} ${y}%,transparent ${y}%`;
     }).join(',');
     if (stops !== this.lastDrawn) {
       this.lastDrawn = stops;

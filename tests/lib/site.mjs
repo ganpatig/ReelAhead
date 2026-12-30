@@ -267,6 +267,8 @@ export function startSite({media, vendor, port = 0, delay = 0}) {
       tries.set(path, times);
       if (times < 3) return new Response('busy', {status: 503, headers: cors});
     }
+    // The better quality is on its list, but its pieces or its own list aren't there.
+    if ((path.startsWith('/nohi/') && /\/hi_\d+\.ts$/.test(path)) || (path.startsWith('/nolist/') && /\/hi\.m3u8$/.test(path))) return new Response('no', {status: 404, headers: cors});
     if (path.startsWith('/gone/') && /_(010|011)\.ts$/.test(path)) return new Response('gone', {status: 404, headers: cors});
     // The first one to ask gets nothing.
     if (path.startsWith('/pageonce/')) {
@@ -282,7 +284,7 @@ export function startSite({media, vendor, port = 0, delay = 0}) {
     let file = null;
     if (path === '/api/video') file = 'short.mp4';
     else if (path === '/api/webm') file = 'clip.webm';
-    else if (/^\/(media|norange|needsref|needskey|late|hesitant|pageonce|flaky|gone|broken|pageonly|slow|own)\//.test(path)) file = path.split('/').slice(2).join('/');
+    else if (/^\/(media|norange|needsref|needskey|late|hesitant|pageonce|flaky|gone|nohi|nolist|broken|pageonly|slow|own)\//.test(path)) file = path.split('/').slice(2).join('/');
     if (!file || file.includes('..')) return new Response('not found', {status: 404, headers: cors});
     const full = `${media}/${file}`;
     let size;
