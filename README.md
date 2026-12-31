@@ -49,7 +49,27 @@ ReelAhead takes the place of that player and simply doesn't stop loading. Once t
 | 4:00 | 0:30 | 14:33 |
 | 5:00 | 0:30 | 14:57, to the end |
 
-<sub>The same 20-minute film in 1080p (5 Mbit/s), each over a line of its own with 25 Mbit/s. The website's player is <a href="https://github.com/video-dev/hls.js">hls.js</a> with its usual settings, as very many websites use it. When both lines were cut, it stopped after 32 seconds. ReelAhead played to the end. You can repeat it with <code>tests/compare.mjs</code>.</sub>
+<sub>The same 20-minute film in 1080p (5 Mbit/s), each over a line of its own with 25 Mbit/s. The website's player is <a href="https://github.com/video-dev/hls.js">hls.js</a> with its usual settings, as very many websites use it. When both lines were cut, it stopped after 32 seconds. ReelAhead played to the end.</sub>
+
+<details>
+<summary><b>Every number, and how it was taken</b></summary>
+
+[`tests/compare.mjs`](tests/compare.mjs) plays the film in two browsers at the same time, one of them with ReelAhead, then jumps to three other parts of it, and at last cuts both lines. It ran on a laptop with Windows 11, and on [a computer of GitHub's](https://github.com/ganpatig/ReelAhead/actions/workflows/compare.yml), which has no graphics chip.
+
+| | On the laptop | On GitHub's computer |
+| --- | --: | --: |
+| hls.js is ahead after 1, 3 and 5 minutes | 0:30, 0:30, 0:30 | 0:31, 0:30, 0:31 |
+| ReelAhead is ahead after 1, 3 and 5 minutes | 3:20, 10:45, 14:57 | 3:21, 10:45, 14:57 |
+| ReelAhead has the whole film after | 4:30 | 4:30 |
+| A jump with hls.js, the middle one of three | 1.33 s | 1.04 s |
+| A jump with ReelAhead, the middle one of three | 0.04 s | 0.25 s |
+| Without a line, hls.js stops after | 0:32 | 0:32 |
+| Without a line, ReelAhead | plays to the last second | plays to the last second |
+| Loaded in all, by hls.js and by ReelAhead | 270 and 812 MB | 274 and 814 MB |
+
+The last row is the other side of it: if you don't watch to the end, ReelAhead has loaded more than you needed. On a mobile network, or where the browser is set to save data, it only loads what comes next.
+
+</details>
 
 ## What it does
 
@@ -119,7 +139,7 @@ No. It makes use of the whole time you are watching: while the beginning plays, 
 No. The browser only gets the next 24 seconds at a time. Everything else is in one file on the disk, and that is removed when you close the video.
 
 **Is it safe?**<br>
-It needs access to all websites, because a video can be on any of them. It [sends nothing to anyone](PRIVACY.md), and every line of it is here to read.
+It needs access to all websites, because a video can be on any of them. It [sends nothing to anyone](PRIVACY.md), and every line of it is here to read. The packages really are made from these lines: [GitHub builds them too](https://github.com/ganpatig/ReelAhead/actions/workflows/build.yml), and its files have the same SHA-256 fingerprints as the ones you download.
 
 **It doesn't work on a website.**<br>
 [Tell us which one.](https://github.com/ganpatig/ReelAhead/issues/new?template=video.yml)
