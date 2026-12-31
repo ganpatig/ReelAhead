@@ -1,8 +1,10 @@
 // A made-up YouTube: its page, and a server that answers as YouTube's does. The browser is
 // told to find www.youtube.com and googlevideo.com here.
-import {inside, numberIn, one, readMessage, writeMessage} from '../../src/engine/media/proto.ts';
+import {inside, numberIn, one, readMessage, text, writeMessage} from '../../src/engine/media/proto.ts';
 import {boxes, readIndex} from '../../src/engine/media/mp4.ts';
 
+/** How long the adverts in the middle of a film are, in milliseconds. */
+const ADVERTS = 5000;
 const root = new URL('../../', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1');
 
 async function format(folder, file, itag, mimeType, more) {
@@ -24,9 +26,12 @@ export async function startYoutube(media, temp) {
     await format(folder, files[2], 140, 'audio/mp4; codecs="mp4a.40.2"', {rate: 128000, about: {audioChannels: 2}}),
   ];
   const film = (id, title, length) => ({id, title, length, config: btoa(`config of ${id}`), formats: formats.map((f) => ({...f.about, approxDurationMs: String(length * 1000)}))});
-  const films = {main: film('main', 'The film', 120), other: film('other', 'Another film', 120), advert: film('advert', 'Buy this', 12)};
+  const films = {main: film('main', 'The film', 120), other: film('other', 'Another film', 120), sold: film('sold', 'With adverts', 120), advert: film('advert', 'Buy this', 12)};
   const code = new TextDecoder().decode((await new Deno.Command('node', {args: [`${root}tests/lib/bundle.mjs`, `${root}tests/lib/fake-page.ts`], stdout: 'piped'}).output()).stdout);
-  const page = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>YouTube</title><style>body{margin:0;background:#0f0f0f}#movie_player{position:relative;width:900px;height:506px;background:#000}video{position:absolute;inset:0;width:100%;height:100%}</style></head><body><div id="movie_player" class="html5-video-player"><video muted></video></div><script>window.films = ${JSON.stringify(films)}</script><script>${code.replaceAll('</script', '<\\/script')}</script></body></html>`;
+  // What some ad blockers put into YouTube's pages. They look at a copy of each request, and
+  // from then on the browser doesn't tell any extension what is in it.
+  const blocker = `if (location.search.includes('blocker')) { const own = window.fetch; window.fetch = new Proxy(own, {apply(target, self, args) { if (args[0] instanceof Request) args[0].clone(); return Reflect.apply(target, self, args); }}); }`;
+  const page = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>YouTube</title><script>${blocker}</script><style>body{margin:0;background:#0f0f0f}#movie_player{position:relative;width:900px;height:506px;background:#000}video{position:absolute;inset:0;width:100%;height:100%}</style></head><body><div id="movie_player" class="html5-video-player"><video muted></video></div><script>window.films = ${JSON.stringify(films)}</script><script>${code.replaceAll('</script', '<\\/script')}</script></body></html>`;
   // A certificate that only this browser is told to accept.
   const [key, cert] = [`${temp}/fake.key`, `${temp}/fake.crt`];
   const made = await new Deno.Command('openssl', {args: ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=www.youtube.com', '-addext', 'subjectAltName=DNS:www.youtube.com,DNS:*.googlevideo.com'], env: {MSYS_NO_PATHCONV: '1'}, stdout: 'null', stderr: 'piped'}).output();
@@ -42,7 +47,8 @@ export async function startYoutube(media, temp) {
     const url = new URL(req.url);
     const cors = {'access-control-allow-origin': req.headers.get('origin') || '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': '*'};
     if (req.method === 'OPTIONS') return new Response(null, {headers: cors});
-    if (url.pathname === '/watch') return new Response(page, {headers: {'content-type': 'text/html'}});
+    if (url.pathname === '/results') return new Response(page.replace('<div id="movie_player"', '<ytd-video-preview><div id="movie_player"').replace('</video></div>', '</video></div></ytd-video-preview>'), {headers: {'content-type': 'text/html'}});
+    if (/^\/(watch|shorts\/)/.test(url.pathname)) return new Response(page, {headers: {'content-type': 'text/html'}});
     if (url.pathname !== '/videoplayback') return new Response(null, {status: 204});
     const m = readMessage(new Uint8Array(await req.arrayBuffer()));
     const state = inside(m, 1);
@@ -66,6 +72,18 @@ export async function startYoutube(media, temp) {
     const out = [];
     const number = (v) => v < 128 ? [v] : v < 16384 ? [128 | (v & 63), v >> 6] : v < 2097152 ? [192 | (v & 31), (v >> 5) & 255, v >> 13] : v < 268435456 ? [224 | (v & 15), (v >> 4) & 255, (v >> 12) & 255, v >> 20] : [240, v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24];
     const part = (type, data) => out.push(Uint8Array.from([...number(type), ...number(data.length)]), data);
+    // In the middle of this film there would be adverts. Nothing comes from there until they
+    // would be over, and then only to those who show the note again that they were given.
+    if (id === 'sold' && at >= 59) {
+      const shown = inside(m, 19).filter((f) => f.id === 5).map((f) => readMessage(f.value)).find((n) => numberIn(n, 1) === 5);
+      const left = shown ? ADVERTS - (performance.now() - Number(new TextDecoder().decode(one(shown, 2)))) : ADVERTS;
+      if (left > 0) {
+        if (!shown) part(57, writeMessage([{id: 1, value: 5}, {id: 2, value: 4}, {id: 3, value: text(String(performance.now()))}, {id: 4, value: 1}, {id: 5, value: 2}]));
+        part(35, writeMessage([{id: 4, value: Math.ceil(left)}, {id: 7, value: new Uint8Array(0)}]));
+        asked.push({id, rn: Number(url.searchParams.get('rn')), at, bits, isProven, sent: 0, isShown: !!shown, from: req.headers.get('origin'), when: performance.now()});
+        return new Response(new Blob(out), {headers: {...cors, 'content-type': 'application/vnd.yt-ump'}});
+      }
+    }
     part(58, writeMessage([{id: 1, value: isProven ? 1 : 2}]));
     let sent = 0;
     if (isRightFilm) {

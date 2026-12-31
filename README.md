@@ -38,11 +38,14 @@ Download the package for your browser from the releases.
 
 - Protected videos (Netflix, Disney+ and the like). Only their own players may show them.
 - Live streams on YouTube. Other live streams work.
+- YouTube's Shorts, the previews in its lists, and YouTube Music. A click or an arrow key does something else there than in a player.
 - Saving videos from YouTube, as its terms don't allow that.
 
 ## How it is made
 
 **Nothing runs on pages without a video.** The background is only told of requests whose address sounds like video, and only then is a script put into the page. Where the names say nothing, the sound of the tab gives the video away.
+
+There is one exception: YouTube next to an ad blocker. Some ad blockers copy what YouTube's player asks for, and what is in a copy the browser keeps from extensions. So a script of half a kilobyte writes it down in YouTube's pages beforehand. Where nobody needs it, it goes away after a few videos.
 
 **The page never waits for the player.** Loading, unpacking and storing happen in a thread of their own. In Chromium even the browser's decoder is fed from there. While two minutes of 720p are loaded, converted and stored, that thread works for a quarter of a second.
 

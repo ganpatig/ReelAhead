@@ -12,7 +12,9 @@ interface Film {
 const films = (window as unknown as {films: Record<string, Film>}).films;
 const player = document.getElementById('movie_player')! as HTMLElement & {getPlayerResponse?(): unknown};
 const video = player.querySelector('video')!;
-let now: Film = films.main;
+/** Its address says which one is to be shown. */
+const first = films[new URLSearchParams(location.search).get('v') || ''] || films.main;
+let now: Film = first;
 player.getPlayerResponse = () => ({
   videoDetails: {title: now.title, author: 'Somebody', lengthSeconds: String(Math.floor(now.length))}, playabilityStatus: {status: 'OK'},
   streamingData: {adaptiveFormats: now.formats}, playerConfig: {mediaCommonConfig: {mediaUstreamerRequestConfig: {videoPlaybackUstreamerConfig: now.config}}},
@@ -67,7 +69,7 @@ async function play(film: Film): Promise<void> {
       {id: 1, value: writeMessage([{id: 28, value: Math.round(end * 1000)}, {id: 40, value: 3}])}, ...[picture, sound].filter((f) => known.has(f.itag)).map((f) => ({id: 2, value: id(f)})),
       {id: 5, value: from64(film.config)}, {id: 19, value: writeMessage([{id: 1, value: writeMessage([{id: 16, value: 1}])}, {id: 2, value: proof()}])},
     ]);
-    const answer = new Uint8Array(await (await fetch(`https://rr1.googlevideo.com/videoplayback?id=${film.id}&rn=${++count}`, {method: 'POST', body})).arrayBuffer());
+    const answer = new Uint8Array(await (await fetch(new Request(`https://rr1.googlevideo.com/videoplayback?id=${film.id}&rn=${++count}`, {method: 'POST', body: body as BodyInit}))).arrayBuffer());
     if (video.src !== url) return;
     const open = new Map<number, {itag: number; data: Uint8Array[]}>();
     let got = 0;
@@ -100,4 +102,4 @@ if (location.search.includes('advert')) {
   void play(films.advert);
   now = films.main;
   video.addEventListener('ended', () => void play(films.main), {once: true});
-} else void play(films.main);
+} else void play(first);

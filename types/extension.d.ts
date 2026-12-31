@@ -50,6 +50,7 @@ declare namespace ext {
     statusCode?: number;
     responseHeaders?: Header[];
     requestHeaders?: Header[];
+    /** There is no `raw` if the page has sent a stream. */
     requestBody?: {raw?: {bytes?: ArrayBuffer}[]};
   }
   interface RuleChange {
@@ -87,6 +88,10 @@ declare namespace ext {
     };
     scripting: {
       executeScript(options: {target: {tabId: number; frameIds?: number[]; allFrames?: boolean}; files?: string[]; func?: (...args: never[]) => unknown; args?: unknown[]; world?: 'MAIN' | 'ISOLATED'; injectImmediately?: boolean}): Promise<{frameId: number; result?: unknown}[]>;
+      /** They stay until they are taken out or the extension is updated. */
+      registerContentScripts(scripts: {id: string; js: string[]; matches: string[]; allFrames?: boolean; runAt?: 'document_start' | 'document_end' | 'document_idle'; world?: 'MAIN' | 'ISOLATED'}[]): Promise<void>;
+      unregisterContentScripts(which: {ids: string[]}): Promise<void>;
+      getRegisteredContentScripts(which: {ids: string[]}): Promise<{id: string}[]>;
     };
     action: {
       onClicked: Event<(tab: Tab) => void>;

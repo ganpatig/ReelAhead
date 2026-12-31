@@ -36,6 +36,8 @@ function onHeaders(r: ext.Request): void {
 }
 
 let isAllowed: (tabId: number, frameUrl: string) => Promise<boolean> = () => Promise.resolve(false);
+/** Whether it is on for the page that asks for something. */
+export const isOnFor = (r: ext.Request): Promise<boolean> => isAllowed(r.tabId, r.documentUrl || r.initiator || '');
 
 function onResponse(r: ext.Request): void {
   if ((r.statusCode || 0) >= 400 || isOwn(r)) return;
@@ -76,7 +78,7 @@ async function note(r: ext.Request, sort: Seen['sort']): Promise<void> {
     if (list.length > MOST) list.shift();
   }
   keep(r.tabId, list);
-  if (!await isAllowed(r.tabId, r.documentUrl || r.initiator || '')) return;
+  if (!await isOnFor(r)) return;
   await tell(r.tabId, r.frameId, {is: 'seen', streams: [one]});
 }
 

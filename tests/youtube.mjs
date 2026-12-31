@@ -1,10 +1,16 @@
 // YouTube itself, in a throwaway browser. YouTube only serves the first minute there, as the
 // browser says that a program is driving it. What comes after that is in youtube-like.mjs.
 // Usage: deno run -A tests/youtube.mjs edge|firefox <build> <temp> [video] [folder for a picture]
+// With BESIDE it runs next to another extension, such as an ad blocker: a folder for Edge, a
+// package for Firefox. Some of them change what YouTube's player says.
 import {engines, playersIn, sleep, start, STATE, waitFor, watchdog} from './lib/browser.mjs';
 const [kind, build, temp, video = 'aqz-KE-bpKQ', folder] = Deno.args;
 watchdog(100);
-const b = await start(kind, build, {temp});
+const beside = Deno.env.get('BESIDE')?.replaceAll('/', '\\');
+const b = await start(kind, build, {temp, args: beside && kind === 'edge' ? [`--load-extension=${build.replaceAll('/', '\\')},${beside}`] : []});
+if (beside && kind === 'firefox') await b.raw.send('webExtension.install', {extensionData: {type: 'archivePath', path: beside}});
+// It has a lot to set up in a new browser.
+if (beside) await sleep(9000);
 let failed = 0;
 const check = (name, ok, more = '') => {
   if (!ok) failed++;

@@ -3,8 +3,8 @@
 // everything in it that the server wants to see. It is used as the pattern for ours.
 //
 // The messages are described at https://github.com/LuanRT/googlevideo (MIT).
-import {EMPTY, join} from '../media/bytes.ts';
-import {change, type Field, inside, numberIn, one, readMessage, text, writeMessage} from '../media/proto.ts';
+import {EMPTY, fromBase64, join} from '../media/bytes.ts';
+import {change, type Field, inside, numberIn, numbersIn, one, readMessage, text, writeMessage} from '../media/proto.ts';
 import {type About, type Movie, part, type Part, type Piece, Refused, Unknown} from '../model.ts';
 import {type Env, presetHead, StreamReel} from '../reel.ts';
 import {newId} from './hls.ts';
@@ -43,7 +43,7 @@ export interface Seed {
   formats: YoutubeFormat[];
 }
 
-const enum Got { Header = 20, Media = 21, End = 22, Policy = 35, Redirect = 43, Error = 44, Reload = 46, Protection = 58 }
+const enum Got { Header = 20, Media = 21, End = 22, Policy = 35, Redirect = 43, Error = 44, Reload = 46, Note = 57, Protection = 58, Notes = 59 }
 
 /** Which tracks are wanted. */
 const SOUND = 1;
@@ -52,8 +52,10 @@ const BOTH = 3;
 const REACH = 16;
 /** The server is content with the proof in the pattern. With anything else it stops soon. */
 const PROVEN = 1;
-
-const fromBase64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+/** Where adverts would be, it wants one to wait. That is hardly ever longer than this. */
+const LONGEST_WAIT = 20_000;
+/** A note of the same kind that is there already stays. */
+const KEEP = 2;
 
 class NeedsProof extends Error {}
 
@@ -66,9 +68,27 @@ class Talk {
   private refused = Infinity;
   /** After a no, somebody finds out whether that has changed. The others wait for it. */
   private scout: Promise<void> | null = null;
+  /**
+   * What the server has given out to be shown again with every question, by its kind. Without
+   * it nothing comes from where the adverts in a film would be.
+   */
+  private readonly notes = new Map<number, Uint8Array>();
+  /** Those that it wants to see. Of the others it only wants to know that they are there. */
+  private readonly shown = new Set<number>();
 
   constructor(private seed: Seed, private readonly env: Env) {
     this.pattern = readMessage(fromBase64(seed.body));
+    this.takeNotes();
+  }
+
+  /** The page's player has got some as well. */
+  private takeNotes(): void {
+    for (const f of inside(this.pattern, 19)) {
+      if (f.id !== 5) continue;
+      const note = readMessage(f.value as Uint8Array);
+      this.notes.set(numberIn(note, 1), one(note, 2) as Uint8Array);
+      this.shown.add(numberIn(note, 1));
+    }
   }
 
   async ask(...what: Parameters<Talk['send']>): Promise<void> {
@@ -107,10 +127,13 @@ class Talk {
       28: Math.max(0, Math.round(at * 1000)), 40: isSound ? SOUND : BOTH, 23: Math.max(2e6, Math.round(this.env.net.meter.speed / 8)), 29: 100, 57: undefined,
       16: undefined, 21: own.about.height || 0,
     });
+    const about = inside(this.pattern, 19);
+    const notes = [...this.notes].filter(([kind]) => this.shown.has(kind)).map(([kind, value]) => writeMessage([{id: 1, value: kind}, {id: 2, value}]));
+    const kept = new Set([...numbersIn(about, 6), ...this.notes.keys()].filter((kind) => !this.notes.has(kind) || !this.shown.has(kind)));
     const has = other && !isSound ? [writeMessage([{id: 1, value: other.formatId}, {id: 2, value: 0}, {id: 3, value: 86_400_000}, {id: 4, value: 1}, {id: 5, value: 100_000}])] : [];
     const body = writeMessage(change(this.pattern, {
       1: writeMessage(state), 2: [...ids(own, isKnown), ...ids(other, !isSound)], 3: has,
-      16: isSound ? [own.formatId] : ids(other, true), 17: isSound ? [] : [own.formatId],
+      16: isSound ? [own.formatId] : ids(other, true), 17: isSound ? [] : [own.formatId], 19: writeMessage(change(about, {5: notes, 6: [...kept]})),
     }));
     const url = new URL(this.seed.url);
     url.searchParams.set('rn', String(this.count++));
@@ -150,6 +173,21 @@ class Talk {
             break;
           }
           case Got.Policy: wait = numberIn(readMessage(data), 4); break;
+          case Got.Note: {
+            const note = readMessage(data);
+            const [kind, value] = [numberIn(note, 1), one(note, 3)];
+            if (!(value instanceof Uint8Array) || !value.length) break;
+            if (numberIn(note, 5) !== KEEP || !this.notes.has(kind)) this.notes.set(kind, value.slice());
+            if (numberIn(note, 4)) this.shown.add(kind);
+            break;
+          }
+          case Got.Notes: {
+            const rules = readMessage(data);
+            for (const kind of numbersIn(rules, 1)) this.shown.add(kind);
+            for (const kind of numbersIn(rules, 2)) this.shown.delete(kind);
+            for (const kind of numbersIn(rules, 3)) this.notes.delete(kind);
+            break;
+          }
           case Got.Protection: isProven = numberIn(readMessage(data), 1) === PROVEN; break;
           case Got.Redirect: {
             const to = one(readMessage(data), 1);
@@ -159,8 +197,12 @@ class Talk {
             }
             break;
           }
-          case Got.Error:
-          case Got.Reload: trouble = `YouTube says no (${next.type})`; break;
+          case Got.Reload:
+            this.notes.clear();
+            this.shown.clear();
+            this.takeNotes();
+          // Falls through: that is a no as well.
+          case Got.Error: trouble = `YouTube says no (${next.type})`; break;
         }
       }
     };
@@ -184,8 +226,8 @@ class Talk {
       this.refused = Math.min(this.refused, at);
       throw new NeedsProof(trouble || 'YouTube wants a better proof');
     }
-    // It thinks that there is enough for now.
-    await new Promise((r) => setTimeout(r, Math.min(Math.max(wait, 500), 4000)));
+    // It thinks that there is enough for now, or adverts would be shown here.
+    await new Promise((r) => setTimeout(r, Math.min(Math.max(wait, 500), LONGEST_WAIT)));
   }
 
   /** How often in a row it didn't get anything. */
@@ -209,6 +251,7 @@ class Talk {
       if (!seed) return;
       this.seed = seed;
       this.pattern = readMessage(fromBase64(seed.body));
+      this.takeNotes();
       if (this.proof > old) this.denied = 0;
     })().finally(() => this.renewing = null);
     return this.renewing;

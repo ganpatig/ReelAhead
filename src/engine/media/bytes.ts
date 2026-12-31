@@ -39,6 +39,7 @@ export function ascii(d: Uint8Array, at: number, length: number): string {
 }
 
 export const bytesOf = (s: string): Uint8Array => Uint8Array.from(s, (c) => c.charCodeAt(0));
+export const fromBase64 = (s: string): Uint8Array => bytesOf(atob(s));
 
 export const hex = (v: number, digits = 2): string => v.toString(16).padStart(digits, '0');
 

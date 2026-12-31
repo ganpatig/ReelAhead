@@ -293,7 +293,7 @@ class Visit {
       later(400);
       return;
     }
-    if (isDecoration(v, eye) || (!isYoutube && this.isAdvert(v.duration, streams))) {
+    if (isDecoration(v, eye) || (isYoutube ? isPartOfYoutube(v) : this.isAdvert(v.duration, streams))) {
       // An advert between two episodes is shown by the website itself.
       if (eye.state === 'between') this.drop(eye, 'free');
       return;
@@ -678,6 +678,13 @@ function isDecoration(v: HTMLVideoElement, eye: Eye): boolean {
   // So are adverts at the side, and previews that come alive under the mouse.
   return v.muted && v.clientWidth < 420 && v.clientWidth < innerWidth * 0.5;
 }
+
+/**
+ * A click on a preview in one of YouTube's lists opens the video, and among the Shorts the
+ * arrow keys go to the next one. In YouTube Music the bar at the bottom works its own player.
+ */
+const isPartOfYoutube = (v: HTMLVideoElement): boolean =>
+  location.pathname.startsWith('/shorts') || location.hostname.startsWith('music.') || !!v.closest('ytd-video-preview, ytm-video-preview, #inline-preview-player, #shorts-player');
 
 /** Every shadow root in a page, as far as they can be looked into. */
 function shadows(root: Document | ShadowRoot): ShadowRoot[] {

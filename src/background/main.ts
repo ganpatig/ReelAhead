@@ -8,7 +8,7 @@ import {flip, isOnAt, loadSwitches, siteOf, type Switches} from '../common/sites
 import {openStreams} from './direct.ts';
 import {dismiss, introduce} from './identity.ts';
 import {forget, hadVideo, isThere, seenBy, unwatch, watch} from './streams.ts';
-import {forgetYoutube, heardFrom, listenToYoutube, youtubeSeed} from './youtube.ts';
+import {forgetYoutube, heardFrom, listenIn, listenToYoutube, placeEar, youtubeSeed} from './youtube.ts';
 
 const PAGES = ['http://*/*', 'https://*/*'];
 let switches: Switches = {on: true, off: []};
@@ -95,7 +95,7 @@ async function setSwitches(next: Switches): Promise<void> {
   else unwatch();
   listenToYoutube(next.on);
   // Pages that are open follow at once. Drawing the button's icon can take its time.
-  await Promise.all([api.storage.local.set({on: next.on, off: next.off}), openStreams(next), showAll(), api.tabs.query({url: PAGES}).then((tabs) => Promise.all(tabs.map((tab) => {
+  await Promise.all([api.storage.local.set({on: next.on, off: next.off}).then(placeEar), openStreams(next), showAll(), api.tabs.query({url: PAGES}).then((tabs) => Promise.all(tabs.map((tab) => {
     if (tab.id === undefined || tab.discarded) return;
     return isOnAt(next, tab.url) ? lookInto(tab.id) : api.tabs.sendMessage(tab.id, {is: 'leave'} satisfies ToPage).catch(() => {});
   })))]);
@@ -137,7 +137,7 @@ async function setUp(): Promise<void> {
   }
   // Where there is no right click, the button opens a small page with both switches.
   if (!api.contextMenus || (await api.runtime.getPlatformInfo()).os === 'android') await api.action.setPopup({popup: 'panel/index.html'});
-  await openStreams(switches);
+  await Promise.all([openStreams(switches), placeEar()]);
   await showAll();
 }
 api.runtime.onInstalled.addListener(async () => {
@@ -162,6 +162,7 @@ async function answer(m: ToBackground, sender: ext.Sender): Promise<unknown> {
     case 'hello':
       if (tab?.id === undefined || !isOnAt(switches, tab.url, url)) return null;
       isThere(tab.id, frameId);
+      void listenIn(tab.id, frameId, url);
       return [...await seenBy(tab.id, frameId, new URL(url).origin, m.since), ...heardFrom(tab.id, frameId)];
     case 'open':
       if (tab?.id === undefined || !isOnAt(switches, tab.url, url)) return false;

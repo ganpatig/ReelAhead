@@ -2,27 +2,76 @@
 // what it says, and the page tells which video that belongs to.
 import {api} from '../common/api.ts';
 import type {Seen, YoutubeFacts} from '../common/messages.ts';
+import {isOnAt, loadSwitches} from '../common/sites.ts';
 import type {Seed, YoutubeFormat} from '../engine/sources/youtube.ts';
+import type {Said} from '../page/ear.ts';
+import {EMPTY, fromBase64} from '../engine/media/bytes.ts';
 import {inside, one, readMessage} from '../engine/media/proto.ts';
-import {isOwn, tell} from './streams.ts';
+import {isOnFor, isOwn, tell} from './streams.ts';
 
-interface Heard {
-  url: string;
-  body: Uint8Array;
-  at: number;
-}
-
-/** The last few things each frame has said. */
-const heard = new Map<string, Heard[]>();
+/** The last few things each frame has said. Empty if the browser didn't tell what it was. */
+const heard = new Map<string, Said[]>();
 const MOST = 8;
 
 function onRequest(r: ext.Request): void {
+  if (r.method !== 'POST' || r.tabId < 0 || isOwn(r)) return;
   const raw = r.requestBody?.raw?.[0]?.bytes;
-  if (r.method !== 'POST' || !raw || r.tabId < 0 || isOwn(r)) return;
   const key = `${r.tabId} ${r.frameId}`;
-  heard.set(key, [...(heard.get(key) || []), {url: r.url, body: new Uint8Array(raw), at: Date.now()}].slice(-MOST));
-  void tell(r.tabId, r.frameId, {is: 'seen', streams: heardFrom(r.tabId, r.frameId)});
+  heard.set(key, [...(heard.get(key) || []), {url: r.url, body: raw ? new Uint8Array(raw) : EMPTY, at: Date.now()}].slice(-MOST));
+  void pass(r, !!raw);
 }
+
+async function pass(r: ext.Request, isClear: boolean): Promise<void> {
+  if (!await isOnFor(r)) return;
+  if (!isClear) putEar(r.tabId, r.frameId);
+  void inTurn(() => learn(!isClear));
+  await tell(r.tabId, r.frameId, {is: 'seen', streams: heardFrom(r.tabId, r.frameId)});
+}
+
+/**
+ * Some ad blockers look through what YouTube's player sends, and make copies for that. What is
+ * in a copy the browser doesn't tell. Then a script in the page has to listen.
+ */
+const EAR = 'page/ear.js';
+/** Even with such an ad blocker the browser tells now and then. After this many times there is none. */
+const ENOUGH = 20;
+/** True once the script was needed. Until then, how often it wasn't. */
+const needed = async (): Promise<true | number> => ((await api.storage.local.get('ear')).ear as true | number | undefined) ?? 0;
+
+let turn: Promise<void> = Promise.resolve();
+const inTurn = (work: () => Promise<void>): Promise<void> => turn = turn.then(work).catch((e) => console.warn('ReelAhead:', e));
+
+const isWanted = (need: true | number): boolean => need === true || need < ENOUGH;
+
+const putEar = (tab: number, frame: number): void =>
+  void api.scripting.executeScript({target: {tabId: tab, frameIds: [frame]}, files: [EAR], world: 'MAIN', injectImmediately: true}).catch(() => {});
+
+/** A page may have been there before the script could be. It mustn't miss what is said next. */
+export async function listenIn(tab: number, frame: number, url: string): Promise<void> {
+  if (/(^|\.)youtube(-nocookie)?\.com$/.test(new URL(url).hostname) && isWanted(await needed())) putEar(tab, frame);
+}
+
+async function learn(isNeeded: boolean): Promise<void> {
+  const before = await needed();
+  if (before === true || (before >= ENOUGH && !isNeeded)) return;
+  await api.storage.local.set({ear: isNeeded || before + 1});
+  if (before >= ENOUGH || before + 1 === ENOUGH) await place();
+}
+
+/**
+ * Has the script put into YouTube's pages from their start on. It is there until it is known
+ * that nobody needs it, so that not even the first video has to wait for it.
+ */
+async function place(): Promise<void> {
+  const ids = ['ear'];
+  const [need, switches, there] = await Promise.all([needed(), loadSwitches(), api.scripting.getRegisteredContentScripts({ids})]);
+  const isOn = isWanted(need) && isOnAt(switches, 'https://www.youtube.com/');
+  // The browser keeps it when it is closed. Pages that it opens again have it at once.
+  if (isOn === there.length > 0) return;
+  if (!isOn) return api.scripting.unregisterContentScripts({ids});
+  await api.scripting.registerContentScripts([{id: 'ear', js: [EAR], matches: ['https://*.youtube.com/*', 'https://*.youtube-nocookie.com/*'], allFrames: true, runAt: 'document_start', world: 'MAIN'}]);
+}
+export const placeEar = (): Promise<void> => inTurn(place);
 
 /** That there was something, for the page's script. What it was is asked for later. */
 export function heardFrom(tab: number, frame: number): Seen[] {
@@ -46,11 +95,13 @@ interface Page extends YoutubeFacts {
   /** What the player's messages about this video have in them. */
   config: string;
   formats: YoutubeFormat[];
+  /** What was noted in the page itself, with the bytes in base64. */
+  said: {url: string; body: string; at: number}[];
 }
 
 /** Runs in the page itself, as only that can ask the page's player. */
-function askPlayer(id: string): Page | null {
-  type Any = Record<string, any>;
+function askPlayer(id: string, after: number): Page | null {
+  type Any = Record<string | symbol, any>;
   const player = (id && document.getElementById(id) || document.querySelector('.html5-video-player')) as unknown as {getPlayerResponse?(): Any} | null;
   const r = player?.getPlayerResponse?.();
   const about = r?.videoDetails;
@@ -68,6 +119,7 @@ function askPlayer(id: string): Page | null {
       lang: f.audioTrack?.id?.split('.')[0], name: f.audioTrack?.displayName, isDefault: f.audioTrack?.audioIsDefault, isEven: !!f.isDrc,
     })),
     captions: (r.captions?.playerCaptionsTracklistRenderer?.captionTracks || []).map((c: Any) => ({url: `${new URL(c.baseUrl, location.href).href}&fmt=vtt`, label: text(c.name), lang: c.languageCode || '', isDefault: false})),
+    said: ((window as Any)[Symbol.for('ReelAhead')] as Said[] || []).filter((s) => s.at > after).map(({url, body, at}) => ({url, at, body: btoa(Array.from(body, (b) => String.fromCharCode(b)).join(''))})),
   };
 }
 
@@ -81,10 +133,12 @@ const plain = (s: string): string => s.replace(/-/g, '+').replace(/_/g, '/').rep
 
 /** What is needed to play the video in a frame, or null if its player hasn't asked for it yet. */
 export async function youtubeSeed(tab: number, frame: number, player: string, after: number): Promise<{seed: Seed; facts: YoutubeFacts} | null> {
-  const list = heard.get(`${tab} ${frame}`) || [];
-  const [answer] = await api.scripting.executeScript({target: {tabId: tab, frameIds: [frame]}, world: 'MAIN', func: askPlayer as never, args: [player]}).catch(() => []);
+  const [answer] = await api.scripting.executeScript({target: {tabId: tab, frameIds: [frame]}, world: 'MAIN', func: askPlayer as never, args: [player, after]}).catch(() => []);
   const page = answer?.result as Page | null | undefined;
   if (!page || page.isLive || !page.length || !page.formats.length) return null;
+  // Anybody can write into a page. So it only counts what was meant for YouTube's servers.
+  const noted = page.said.filter((s) => /^https:\/\/[\w.-]+\.googlevideo\.com\/videoplayback\?/.test(s.url)).map((s) => ({...s, body: fromBase64(s.body)}));
+  const list = [...heard.get(`${tab} ${frame}`) || [], ...noted];
   // An advert is a video of its own. Only what was said about this one counts.
   const own = list.filter((h) => {
     if (h.at <= after) return false;
@@ -96,7 +150,7 @@ export async function youtubeSeed(tab: number, frame: number, player: string, af
     }
   });
   // The one with the longest proof is the best one, and of those the last.
-  const proof = (h: Heard): number => (one(inside(readMessage(h.body), 19), 2) as Uint8Array | undefined)?.length || 0;
+  const proof = (h: Said): number => (one(inside(readMessage(h.body), 19), 2) as Uint8Array | undefined)?.length || 0;
   const best = own.sort((a, b) => proof(b) - proof(a) || b.at - a.at)[0];
   if (!best) return null;
   const {title, by, picture, captions, formats, length} = page;

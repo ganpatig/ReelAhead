@@ -1,5 +1,5 @@
 // What each browser is told about the extension.
-export const VERSION = '1.0.2';
+export const VERSION = '1.0.3';
 
 /**
  * @param target 'chromium' for Edge, Chrome and Kiwi, or 'firefox'

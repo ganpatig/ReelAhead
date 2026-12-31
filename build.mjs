@@ -19,6 +19,7 @@ const {manifestFor, VERSION} = await import(pathToFileURL(join(root, 'src', 'man
 const SCRIPTS = {
   'background.js': 'background/main.ts',
   'page/visit.js': 'page/visit.ts',
+  'page/ear.js': 'page/ear.ts',
   'player/player.js': 'player/main.ts',
   'player/engine.js': 'engine/worker.ts',
   'settings/settings.js': 'settings/main.ts',

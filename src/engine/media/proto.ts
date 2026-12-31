@@ -85,6 +85,22 @@ export function writeMessage(fields: Field[]): Uint8Array {
 
 export const one = (fields: Field[], id: number): Field['value'] | undefined => fields.find((f) => f.id === id)?.value;
 export const numberIn = (fields: Field[], id: number): number => Number(one(fields, id) ?? 0);
+/** Numbers that may come several times: one by one, or packed together. */
+export const numbersIn = (fields: Field[], id: number): number[] => fields.filter((f) => f.id === id).flatMap(({value}) => {
+  if (!(value instanceof Uint8Array)) return [Number(value)];
+  const all: number[] = [];
+  let v = 0;
+  let weight = 1;
+  for (const b of value) {
+    v += (b & 127) * weight;
+    weight *= 128;
+    if (b > 127) continue;
+    all.push(v);
+    v = 0;
+    weight = 1;
+  }
+  return all;
+});
 export const inside = (fields: Field[], id: number): Field[] => {
   const v = one(fields, id);
   return v instanceof Uint8Array ? readMessage(v) : [];

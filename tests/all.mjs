@@ -17,7 +17,7 @@ const jobs = [
   ['moments', 'firefox', firefox, ...site, 'jumps'], ['moments', 'firefox', firefox, ...site, 'starts'],
   ['whole', 'edge', edge, media, temp], ['whole', 'firefox', firefox, media, temp, 'kinds'], ['whole', 'firefox', firefox, media, temp, 'order', 'room', 'live', 'thrifty'],
   ...[['edge', edge], ['firefox', firefox]].flatMap((which) => [['picked', 'smooth', 'automatic'], ['slowly', 'tooslow', 'still'], ['room', 'missing', 'anything:1', 'anything:21']].map((cases) => ['quality', ...which, media, temp, ...cases])),
-  ['saves', edge, ...site], ['trouble', edge, ...site], ['touch', edge, ...site], ['youtube-like', edge, media, temp], ['firefox', firefox, ...site], ['firefox', firefox, ...site, 'private'],
+  ['saves', edge, ...site], ['trouble', edge, ...site], ['touch', edge, ...site], ['youtube-like', edge, media, temp], ['youtube-like', edge, media, temp, 'blocker'], ['firefox', firefox, ...site], ['firefox', firefox, ...site, 'private'],
 ];
 const began = performance.now();
 let failed = 0;
