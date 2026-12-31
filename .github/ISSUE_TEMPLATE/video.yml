@@ -1,0 +1,51 @@
+name: A video doesn't work
+description: ReelAhead doesn't appear, stops, or shows something wrong
+labels: [video]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Where is the video?
+      description: The address of the page. If it is private or needs a sign-in, the name of the website is enough.
+      placeholder: https://…
+    validations:
+      required: true
+  - type: dropdown
+    id: what
+    attributes:
+      label: What happens?
+      options:
+        - ReelAhead's player doesn't appear
+        - It appears, but the video stops after a while
+        - It appears in the wrong place or size
+        - Wrong or bad quality
+        - No sound, or sound and picture don't match
+        - The website itself no longer works as it should
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Tell us more
+      description: If the video stops, at which minute? Does it work if you switch ReelAhead off for the website (right-click its button)?
+  - type: input
+    id: browser
+    attributes:
+      label: Browser
+      placeholder: Edge 159 on Windows 11
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of ReelAhead
+      description: On the extensions page of your browser.
+      placeholder: 1.0.3
+    validations:
+      required: true
+  - type: input
+    id: others
+    attributes:
+      label: Do you use an ad blocker or another video extension?
+      placeholder: AdGuard

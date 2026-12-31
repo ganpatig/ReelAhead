@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- The picture at the top of the README, and what others show for a link to it. make.mjs turns it into docs/cover.jpg. -->
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1280px; height: 640px; overflow: hidden; position: relative; color: #fff; font: 24px/1.35 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; background: #071a2b; }
+  .film { position: absolute; left: -1612px; top: -302px; height: 860px; }
+  .night { position: absolute; inset: 0; background: linear-gradient(#071a2b00 38%, #071a2be0 61%, #071a2bfa 76%), linear-gradient(90deg, #071a2bb8 0, #071a2b99 45%, #071a2b1f 82%); }
+  header { position: absolute; left: 60px; top: 48px; display: flex; align-items: center; gap: 16px; font-size: 32px; font-weight: 600; }
+  header img { width: 52px; height: 52px; }
+  h1 { position: absolute; left: 60px; top: 132px; font-size: 71px; line-height: 1.1; font-weight: 700; letter-spacing: -.012em; }
+  .rows { position: absolute; left: 60px; right: 60px; top: 366px; display: grid; gap: 27px; }
+  .label { display: flex; justify-content: space-between; margin-bottom: 11px; font-size: 25px; }
+  .label b { font-weight: 600; }
+  .strip { display: flex; gap: 3px; height: 28px; position: relative; }
+  .strip i { flex: 1; border-radius: 2px; background: #ffffff33; }
+  .strip i.seen { background: #4cc2ff; }
+  .strip i.here { background: #eef3f7; }
+  .strip::after { content: ""; position: absolute; left: calc(25% - 3px); top: -5px; bottom: -5px; width: 5px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 2px #071a2b; }
+  footer { position: absolute; left: 60px; bottom: 26px; font-size: 19px; color: #c3d0da; }
+</style>
+<img class="film" src="landscape.png" alt="">
+<div class="night"></div>
+<header><img src="../../src/icons/logo.svg" alt="">ReelAhead</header>
+<h1>Loads the whole video.<br>Not just the next 30 seconds.</h1>
+<div class="rows">
+  <div><div class="label"><b>A website's own player</b><span>30 seconds ahead</span></div><div class="strip" data-ahead="2.5"></div></div>
+  <div><div class="label"><b>ReelAhead</b><span>15 minutes ahead, to the end of the film</span></div><div class="strip" data-ahead="75"></div></div>
+</div>
+<footer>The same 20-minute film after five minutes, each on a line of 25 Mbit/s</footer>
+<script>
+  // A hundred frames for twenty minutes, twelve seconds each. Five minutes were watched.
+  for (const strip of document.querySelectorAll('.strip')) {
+    for (let i = 0; i < 100; i++) {
+      const frame = document.createElement('i');
+      const lit = Math.min(1, Math.max(0, 25 + Number(strip.dataset.ahead) - i));
+      frame.className = i < 25 ? 'seen' : lit === 1 ? 'here' : '';
+      if (i >= 25 && lit > 0 && lit < 1) frame.style.background = `linear-gradient(90deg, #eef3f7 ${lit * 100}%, #ffffff33 0)`;
+      strip.append(frame);
+    }
+  }
+</script>

@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelAhead: buffer the whole video in Edge, Chrome and Firefox</title>
+<meta name="description" content="Free, open source video player extension. It loads YouTube, HLS (m3u8), DASH and MP4 videos to the end, so that a weak connection can't stop them.">
+<link rel="canonical" href="https://ganpatig.github.io/ReelAhead/">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ReelAhead loads the whole video, not just the next 30 seconds">
+<meta property="og:description" content="Free video player extension for Edge, Chrome, Firefox and Kiwi. For YouTube, HLS (m3u8), DASH and MP4.">
+<meta property="og:url" content="https://ganpatig.github.io/ReelAhead/">
+<meta property="og:image" content="https://ganpatig.github.io/ReelAhead/cover.jpg">
+<meta property="og:image:width" content="2560">
+<meta property="og:image:height" content="1280">
+<meta property="og:image:alt" content="Two timelines of the same film after five minutes: a website's own player is 30 seconds ahead, ReelAhead has all of it.">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@graph": [
+  {"@type": "SoftwareApplication", "name": "ReelAhead", "applicationCategory": "BrowserApplication", "operatingSystem": "Windows, macOS, Linux, Android", "browserRequirements": "Microsoft Edge, Google Chrome, Firefox Developer Edition or Kiwi Browser",
+   "description": "Video player extension that loads the whole video ahead, so that it never stops to buffer. For YouTube, HLS (m3u8), DASH, MP4 and WebM.", "url": "https://ganpatig.github.io/ReelAhead/", "downloadUrl": "https://github.com/ganpatig/ReelAhead/releases/latest", "image": "https://ganpatig.github.io/ReelAhead/cover.jpg", "license": "https://opensource.org/license/mit", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}},
+  {"@type": "FAQPage", "mainEntity": [
+    {"@type": "Question", "name": "How do I make YouTube load the whole video?", "acceptedAnswer": {"@type": "Answer", "text": "Install ReelAhead and open the video. It takes over within a few seconds and loads all of it. For long videos in 4K, allow it more room first: right-click its button, then Settings, How far it may load ahead."}},
+    {"@type": "Question", "name": "Why do videos stop to buffer?", "acceptedAnswer": {"@type": "Answer", "text": "The player on a website only loads a short stretch ahead, often about half a minute. If your connection is weak for longer than that, the video stops. ReelAhead goes on loading until the whole video is there."}},
+    {"@type": "Question", "name": "Can I play an m3u8 link in Edge, Chrome or Firefox?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. With ReelAhead installed, paste the address of the stream into the address bar."}},
+    {"@type": "Question", "name": "Does it work next to an ad blocker?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. It is tested next to AdGuard in Edge and Firefox, on YouTube too."}},
+    {"@type": "Question", "name": "Does a big buffer fill up my memory?", "acceptedAnswer": {"@type": "Answer", "text": "No. The browser only gets the next 24 seconds at a time. Everything else is in one file on the disk, and that is removed when you close the video."}}
+  ]}
+]}
+</script>
+<style>
+  :root {
+    --page: light-dark(#f7f9fb, #0a1c2c); --text: light-dark(#10273a, #eaf1f6); --quiet: light-dark(#4a6275, #a9bccb); --line: light-dark(#10273a1f, #ffffff1f);
+    --link: light-dark(#00599e, #6cceff); --night: #071a2b; --frame: #4cc2ff; --dawn: #fab266;
+    color-scheme: light dark;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 18px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; line-height: 1.15; text-wrap: balance; }
+  h2 { font-size: clamp(28px, 4vw, 38px); font-weight: 650; letter-spacing: -.012em; margin: 0 0 20px; }
+  h3 { font-size: 20px; font-weight: 650; margin: 0 0 6px; }
+  p { margin: 0 0 16px; max-width: 68ch; }
+  a { color: var(--link); text-underline-offset: 3px; }
+  img, video { max-width: 100%; height: auto; display: block; }
+  :focus-visible { outline: 3px solid var(--frame); outline-offset: 3px; border-radius: 4px; }
+  .in { width: min(1080px, 100% - 44px); margin: 0 auto; }
+
+  .night { background: var(--night) url(evening.jpg) 59% 0 / max(100%, 2240px) auto no-repeat; color: #fff; }
+  .night > div { background: linear-gradient(#071a2b00 370px, #071a2be6 520px, var(--night) 612px), linear-gradient(90deg, #071a2bc7 0, #071a2b94 45%, #071a2b14 80%); }
+  .night a { color: #fff; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 11px; font-weight: 650; font-size: 21px; text-decoration: none; }
+  .brand img { width: 34px; height: 34px; }
+  nav { display: flex; gap: 26px; font-size: 16px; }
+  nav a { text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  .hero { padding: 44px 0 30px; }
+  h1 { font-size: clamp(38px, 6.6vw, 70px); font-weight: 700; letter-spacing: -.014em; line-height: 1.08; margin: 0 0 22px; }
+  .hero p { font-size: clamp(18px, 2.1vw, 21px); line-height: 1.5; max-width: 60ch; color: #e6eef4; }
+  .get { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0 8px; }
+  .button { font: inherit; font-size: 17px; font-weight: 600; line-height: 1.3; padding: 12px 20px; border-radius: 6px; border: 1px solid #ffffff73; background: #071a2b80; color: #fff; text-decoration: none; cursor: pointer; }
+  .button:hover { background: #ffffff24; }
+  .button.main { background: var(--frame); border-color: var(--frame); color: #00253a !important; }
+  .button.main:hover { background: #7ad3ff; }
+  .button:disabled { opacity: .45; cursor: default; background: #071a2b80; }
+  .hero .hint { font-size: 16px; color: #c3d0da; margin: 0; }
+
+  .race { padding: 34px 0 62px; }
+  .race h2 { font-size: 24px; margin: 0 0 20px; }
+  .runner { margin-bottom: 24px; }
+  .label { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 9px; font-size: 18px; line-height: 1.35; }
+  .label b { font-weight: 650; }
+  .label span { text-align: right; font-variant-numeric: tabular-nums; }
+  .label .stopped { color: var(--dawn); }
+  .strip { display: flex; gap: 2px; height: 26px; position: relative; }
+  .strip i { flex: 1; border-radius: 2px; background: #ffffff2e; }
+  .strip i.here { background: #eef3f7; }
+  .strip i.seen { background: var(--frame); }
+  .strip u { position: absolute; top: -5px; bottom: -5px; width: 5px; margin-left: -2px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 2px var(--night); }
+  .works { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+  .works p { margin: 0; font-size: 16px; color: #c3d0da; flex: 1 1 340px; max-width: none; }
+
+  section.plain { padding: 66px 0; border-top: 1px solid var(--line); }
+  .side { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: center; }
+  .side video, .side img { border-radius: 8px; width: 100%; }
+  dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 52px; }
+  dt { font-weight: 650; font-size: 20px; line-height: 1.3; margin-bottom: 5px; }
+  dd { margin: 0; color: var(--quiet); }
+  .shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; margin-top: 46px; }
+  .shots img { border-radius: 8px; border: 1px solid var(--line); }
+  table { border-collapse: collapse; width: 100%; max-width: 720px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 9px 0 9px 20px; border-bottom: 1px solid var(--line); vertical-align: bottom; line-height: 1.35; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  thead th { font-weight: 600; color: var(--quiet); font-size: 16px; }
+  .fine { font-size: 16px; color: var(--quiet); margin-top: 16px; }
+  .ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; }
+  ol { margin: 10px 0 0; padding-left: 22px; }
+  li { margin-bottom: 9px; }
+  code { font: 15px/1.4 Consolas, "SF Mono", Menlo, monospace; background: var(--line); padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+  .asked { display: grid; gap: 26px; max-width: 760px; }
+  .asked p { margin: 0; color: var(--quiet); }
+  footer { border-top: 1px solid var(--line); padding: 30px 0 46px; font-size: 16px; color: var(--quiet); }
+  footer nav { flex-wrap: wrap; margin-bottom: 14px; }
+  @media (max-width: 800px) {
+    .side, dl, .ways, .shots { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+    .hero { padding-top: 26px; }
+    section.plain { padding: 48px 0; }
+    .strip { gap: 1px; height: 22px; }
+    .strip i:nth-child(even) { display: none; }
+    nav { gap: 18px; }
+    .top nav a:nth-child(2) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<div class="night"><div>
+  <header class="top in">
+    <a class="brand" href="./"><img src="logo.svg" alt="" width="34" height="34">ReelAhead</a>
+    <nav><a href="#install">Install</a><a href="#questions">Questions</a><a href="https://github.com/ganpatig/ReelAhead">GitHub</a></nav>
+  </header>
+  <div class="hero in">
+    <h1>Loads the whole video. Not&nbsp;just the next 30&nbsp;seconds.</h1>
+    <p>ReelAhead is a free video player extension for Edge, Chrome, Firefox and Kiwi. It takes the place of the player on YouTube and other websites and loads everything to the end, so that a weak connection can't stop your video.</p>
+    <div class="get">
+      <a class="button main" href="https://github.com/ganpatig/ReelAhead/releases/latest/download/reelahead-edge-chrome-kiwi.zip">Download for Edge and Chrome</a>
+      <a class="button" href="https://github.com/ganpatig/ReelAhead/releases/latest/download/reelahead-firefox.xpi">Download for Firefox</a>
+    </div>
+    <p class="hint">It isn't in the browsers' stores yet. <a href="#install">Setting it up</a> takes a minute.</p>
+  </div>
+  <div class="race in">
+    <h2 id="clock">A 20-minute film, five minutes in</h2>
+    <div class="runner"><div class="label"><b>A website's own player</b><span id="say-theirs">30 seconds ahead</span></div><div class="strip" id="theirs" role="img"></div></div>
+    <div class="runner"><div class="label"><b>ReelAhead</b><span id="say-ours">15 minutes ahead, to the end of the film</span></div><div class="strip" id="ours" role="img"></div></div>
+    <div class="works">
+      <button class="button" id="cut" type="button">Cut the connection</button>
+      <p>Measured, not made up: the same film in 1080p, each over a line of its own with 25&nbsp;Mbit/s. <a href="#measured">How it was done</a></p>
+    </div>
+  </div>
+</div></div>
+
+<main>
+  <section class="plain"><div class="side in">
+    <div>
+      <h2>Why videos stop, and what helps</h2>
+      <p>The player on a website only loads a short stretch ahead, often about half a minute. If your Wi-Fi is weak for longer than that, the video stops to buffer. And when you jump, it has to load again.</p>
+      <p>ReelAhead simply doesn't stop loading. Its timeline is a strip of film whose frames light up as they arrive. Once all of them are lit, your connection can do what it wants.</p>
+    </div>
+    <video src="clip.mp4" poster="clip.jpg" width="1280" height="820" autoplay muted loop playsinline aria-label="ReelAhead takes the place of a website's player, loads the whole video, and goes on when the connection is cut."></video>
+  </div></section>
+
+  <section class="plain"><div class="in">
+    <h2>What it does</h2>
+    <dl>
+      <div><dt>Loads up to 1 TB ahead</dt><dd>You set the limit. After a jump it first loads from there to the end, then what you skipped. It waits on the disk, not in memory, and is removed when you close the video.</dd></div>
+      <div><dt>Keeps the quality you choose</dt><dd>Pick 1080p, 1440p or 4K, and the whole video is loaded in it. Automatic starts with what your connection can carry and brings everything up to the best your screen can show.</dd></div>
+      <div><dt>Jumps in 0.04 seconds</dt><dd>What is loaded is there at once, wherever you go. Over the timeline you see the exact picture for any moment.</dd></div>
+      <div><dt>Works next to your ad blocker</dt><dd>On YouTube too. It is tested with AdGuard in Edge and Firefox.</dd></div>
+      <div><dt>Plays streams and files</dt><dd>YouTube up to 2160p, HLS (m3u8), DASH (mpd), MP4 and WebM, on any website whose videos aren't protected. If it can't play something, the website's own player goes on.</dd></div>
+      <div><dt>Everything a good player has</dt><dd>Subtitles from the website or a file, any speed, louder sound, clearer voices, picture in picture, going on where you left off, saving a video as MP4 where the website allows it, and keys for everything.</dd></div>
+      <div><dt>Sends nothing to anyone</dt><dd>No account, no ads, no tracking. It is 104&nbsp;KB, uses no libraries, and every line of it is <a href="https://github.com/ganpatig/ReelAhead">open to read</a> under the MIT license.</dd></div>
+      <div><dt>Leaves some things alone</dt><dd>Protected videos such as Netflix, live streams on YouTube, Shorts and YouTube Music stay with the website's own player.</dd></div>
+    </dl>
+    <div class="shots">
+      <img src="menu.jpg" width="1680" height="945" loading="lazy" alt="The player's menu with quality, speed, subtitles, sound, picture and saving the video">
+      <picture><source srcset="settings-dark.png" media="(prefers-color-scheme: dark)"><img src="settings-light.png" width="1680" height="945" loading="lazy" alt="The settings, where you choose how far it may load ahead, up to 1 TB"></picture>
+    </div>
+  </div></section>
+
+  <section class="plain" id="measured"><div class="in">
+    <h2>How far ahead</h2>
+    <table>
+      <thead><tr><th>Watched so far</th><th>A website's own player is ahead</th><th>ReelAhead is ahead</th></tr></thead>
+      <tbody>
+        <tr><td>0:30</td><td>0:32</td><td>1:38</td></tr>
+        <tr><td>1:00</td><td>0:30</td><td>3:20</td></tr>
+        <tr><td>2:00</td><td>0:30</td><td>7:05</td></tr>
+        <tr><td>3:00</td><td>0:30</td><td>10:45</td></tr>
+        <tr><td>4:00</td><td>0:30</td><td>14:33</td></tr>
+        <tr><td>5:00</td><td>0:30</td><td>14:57, to the end</td></tr>
+      </tbody>
+    </table>
+    <p class="fine">A 20-minute film in 1080p with 5 Mbit/s, each over a line of its own with 25 Mbit/s. The website's player is <a href="https://github.com/video-dev/hls.js">hls.js</a> with its usual settings, as very many websites use it. After the last row both lines were cut: it stopped after 32 seconds, and ReelAhead played to the end. A jump to another part took it 1.3 seconds, and ReelAhead 0.04 seconds. The script that measured it is <a href="https://github.com/ganpatig/ReelAhead/blob/main/tests/compare.mjs">open too</a>.</p>
+  </div></section>
+
+  <section class="plain" id="install"><div class="in">
+    <h2>Install it</h2>
+    <div class="ways">
+      <div><h3>Edge and Chrome</h3><ol>
+        <li><a href="https://github.com/ganpatig/ReelAhead/releases/latest/download/reelahead-edge-chrome-kiwi.zip">Download the zip</a> and unpack it into a folder that will stay there.</li>
+        <li>Open <code>edge://extensions</code> or <code>chrome://extensions</code> and switch on <b>Developer mode</b>.</li>
+        <li>Choose <b>Load unpacked</b> and pick the folder.</li></ol></div>
+      <div><h3>Firefox Developer Edition or Nightly</h3><ol>
+        <li>In <code>about:config</code>, set <code>xpinstall.signatures.required</code> to <code>false</code>.</li>
+        <li><a href="https://github.com/ganpatig/ReelAhead/releases/latest/download/reelahead-firefox.xpi">Download the add-on</a> and open it with <b>Install Add-on From File</b> in <code>about:addons</code>.</li>
+        <li>If it doesn't take over any video, allow it to access all websites under <b>Permissions</b>.</li></ol></div>
+      <div><h3>Kiwi Browser on Android</h3><ol>
+        <li><a href="https://github.com/ganpatig/ReelAhead/releases/latest/download/reelahead-edge-chrome-kiwi.zip">Download the zip</a>.</li>
+        <li>Open <code>chrome://extensions</code>, switch on <b>Developer mode</b>, choose <b>+ (from .zip/.crx/.user.js)</b> and pick it.</li>
+        <li>It hasn't been tried on a real phone yet. <a href="https://github.com/ganpatig/ReelAhead/issues/new/choose">Tell us</a> how it goes.</li></ol></div>
+    </div>
+  </div></section>
+
+  <section class="plain" id="questions"><div class="in">
+    <h2>Questions</h2>
+    <div class="asked">
+      <div><h3>How do I make YouTube load the whole video?</h3><p>Install ReelAhead and open the video. It takes over within a few seconds and loads all of it. For long videos in 4K, allow it more room first: right-click its button, then <i>Settings</i>, <i>How far it may load ahead</i>. An hour in 4K can take 8&nbsp;GB or more.</p></div>
+      <div><h3>Can I play an m3u8 link in Edge, Chrome or Firefox?</h3><p>Yes. With ReelAhead installed, paste the address of the stream into the address bar.</p></div>
+      <div><h3>Does it make my internet faster?</h3><p>No. It makes use of the whole time you are watching: while the beginning plays, the rest is loaded.</p></div>
+      <div><h3>Does a big buffer fill up my memory?</h3><p>No. The browser only gets the next 24 seconds at a time. Everything else is in one file on the disk, and that is removed when you close the video.</p></div>
+      <div><h3>Is it safe?</h3><p>It needs access to all websites, because a video can be on any of them. It <a href="https://github.com/ganpatig/ReelAhead/blob/main/PRIVACY.md">sends nothing to anyone</a>.</p></div>
+      <div><h3>It doesn't work on a website</h3><p><a href="https://github.com/ganpatig/ReelAhead/issues/new?template=video.yml">Tell us which one.</a></p></div>
+    </div>
+  </div></section>
+</main>
+
+<footer><div class="in">
+  <nav><a href="https://github.com/ganpatig/ReelAhead">Source code</a><a href="https://github.com/ganpatig/ReelAhead/releases">All versions</a><a href="https://github.com/ganpatig/ReelAhead/blob/main/CHANGELOG.md">What is new</a><a href="https://github.com/ganpatig/ReelAhead/blob/main/PRIVACY.md">Privacy</a></nav>
+  YouTube, Edge, Chrome, Firefox, Kiwi and the other names belong to their owners, who have nothing to do with ReelAhead.
+</div></footer>
+
+<script>
+  // The two timelines run with what was measured: how many seconds each was ahead, every half minute.
+  const LENGTH = 1200;
+  const AHEAD = {theirs: [0, 32, 30, 32, 30, 32, 30, 32, 30, 32, 30], ours: [0, 98, 200, 315, 425, 535, 645, 759, 873, 927, 897]};
+  const LEFT = 32;
+  const $ = (id) => document.getElementById(id);
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, '0')}`;
+  const time = (s) => s < 90 ? `${Math.round(s)} seconds` : `${Math.round(s / 60)} minutes`;
+  for (const id of ['theirs', 'ours']) $(id).append(...Array.from({length: 100}, () => document.createElement('i')), document.createElement('u'));
+  const paint = (id, at, ahead, words, isStopped) => {
+    const strip = $(id);
+    [...strip.querySelectorAll('i')].forEach((frame, i) => frame.className = i + .5 < at / LENGTH * 100 ? 'seen' : i + .5 < (at + ahead) / LENGTH * 100 ? 'here' : '');
+    strip.lastChild.style.left = `${at / LENGTH * 100}%`;
+    $(`say-${id}`).textContent = words;
+    $(`say-${id}`).className = isStopped ? 'stopped' : '';
+    strip.setAttribute('aria-label', `At ${clock(at)}: ${words}`);
+  };
+  const between = (all, at) => {
+    const i = Math.min(all.length - 1, at / 30);
+    const [a, b] = [all[Math.floor(i)], all[Math.ceil(i)]];
+    return a + (b - a) * (i % 1);
+  };
+  const watching = (at) => {
+    $('clock').textContent = at >= 299 ? 'A 20-minute film, five minutes in' : `A 20-minute film, ${clock(at)} in`;
+    for (const id of ['theirs', 'ours']) {
+      const ahead = Math.min(LENGTH - at, between(AHEAD[id], at));
+      paint(id, at, ahead, `${time(ahead)} ahead${ahead + at >= LENGTH - 9 ? ', to the end of the film' : ''}`);
+    }
+  };
+  const alone = (at) => {
+    $('clock').textContent = 'Now the connection is gone';
+    const theirs = Math.min(at, 300 + LEFT);
+    paint('theirs', theirs, 300 + LEFT - theirs, theirs < 300 + LEFT ? `${time(300 + LEFT - theirs)} left` : `stopped after ${LEFT} seconds`, theirs >= 300 + LEFT);
+    paint('ours', at, LENGTH - at, at < LENGTH ? 'goes on' : 'played to the end');
+  };
+  let run = 0;
+  /** Lets a stretch of the film pass in a few seconds. */
+  const pass = (from, to, ms, show) => new Promise((done) => {
+    const own = ++run;
+    const began = performance.now();
+    const step = (now) => {
+      if (own !== run) return;
+      const part = Math.min(1, (now - began) / ms);
+      show(from + (to - from) * part);
+      if (part < 1) requestAnimationFrame(step);
+      else done();
+    };
+    requestAnimationFrame(step);
+  });
+  const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const button = $('cut');
+  const watch = async () => {
+    button.textContent = 'Cut the connection';
+    button.disabled = true;
+    await pass(0, 300, isStill ? 1 : 8000, watching);
+    button.disabled = false;
+  };
+  button.onclick = async () => {
+    if (button.textContent !== 'Cut the connection') return watch();
+    button.disabled = true;
+    await pass(300, 300 + LEFT, isStill ? 1 : 1600, alone);
+    await pass(300 + LEFT, LENGTH, isStill ? 1 : 4200, alone);
+    button.textContent = 'Watch it again';
+    button.disabled = false;
+  };
+  watching(300);
+  // It begins when it can be seen.
+  new IntersectionObserver((seen, o) => {
+    if (!seen[0].isIntersecting) return;
+    o.disconnect();
+    if (!isStill) void watch();
+  }, {threshold: .6}).observe($('ours'));
+  if (isStill) document.querySelector('video').removeAttribute('autoplay'), document.querySelector('video').controls = true;
+</script>
+</body>
+</html>

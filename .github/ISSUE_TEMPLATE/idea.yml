@@ -1,0 +1,11 @@
+name: An idea
+description: Something ReelAhead could do, or do better
+labels: [idea]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like to do?
+      description: What you want to achieve helps more than how it could be built.
+    validations:
+      required: true

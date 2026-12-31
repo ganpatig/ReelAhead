@@ -1,0 +1,24 @@
+# Runs the comparison from the README on a computer of GitHub's, with the hls.js of the day.
+name: Compare
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: denoland/setup-deno@v2
+      - run: npm install --prefix tools && npm install --prefix tools --no-save hls.js
+      - run: choco install ffmpeg --no-progress -y
+      - run: node build.mjs chromium
+      - run: |
+          mkdir -p temp
+          deno run -A tests/compare.mjs "$(cygpath -m "$PWD")/dist/chromium" "$(cygpath -m "$PWD")/tools/node_modules/hls.js/dist" "$(cygpath -m "$PWD")/temp" | tee result.txt
+          { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
