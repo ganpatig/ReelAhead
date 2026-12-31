@@ -1,5 +1,5 @@
 // What each browser is told about the extension.
-export const VERSION = '1.0.3';
+export const VERSION = '1.0.4';
 
 /**
  * @param target 'chromium' for Edge, Chrome and Kiwi, or 'firefox'
@@ -10,9 +10,11 @@ export function manifestFor(target, background) {
   const everywhere = ['http://*/*', 'https://*/*'];
   return {
     manifest_version: 3,
-    name: 'ReelAhead',
+    // In a store, this is all that people see at first, and what its search goes by.
+    name: 'ReelAhead: Video Player and Buffer',
+    short_name: 'ReelAhead',
     version: VERSION,
-    description: 'A better player for the videos on any website. It loads far ahead, so that they never have to stop.',
+    description: 'Loads the whole video ahead, so that it never stops to buffer. For YouTube, HLS (m3u8), DASH and MP4 videos, up to 4K.',
     icons: {48: 'icons/48.png', 128: 'icons/128.png'},
     action: {default_icon: {16: 'icons/on-16.png', 32: 'icons/on-32.png'}, default_title: 'ReelAhead'},
     background: isFirefox ? {scripts: [background]} : {service_worker: background},

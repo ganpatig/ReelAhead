@@ -1,5 +1,9 @@
 # What is new
 
+## 1.0.4 (31 December 2026)
+
+- In the browsers' stores it has a name and a description that say what it does. Nothing else has changed.
+
 ## 1.0.3 (30 December 2026)
 
 - **YouTube works next to ad blockers.** Some of them, AdGuard for example, copy what YouTube's player asks for, and the browser keeps such copies from other extensions. ReelAhead didn't start there.

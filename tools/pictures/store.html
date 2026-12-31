@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- The pictures for the browsers' stores, one for each name behind the question mark. make.mjs saves them. -->
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 100vw; height: 100vh; overflow: hidden; position: relative; color: #fff; font: 24px/1.35 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; background: #071a2b; }
+  .film { position: absolute; }
+  .night { position: absolute; inset: 0; background: linear-gradient(#071a2b00 38%, #071a2be0 61%, #071a2bfa 76%), linear-gradient(90deg, #071a2bb8 0, #071a2b99 45%, #071a2b1f 82%); }
+  .brand { display: flex; align-items: center; font-weight: 600; }
+  .strip { display: flex; position: relative; }
+  .strip i { flex: 1; border-radius: 2px; background: #ffffff33; }
+  .strip i.seen { background: #4cc2ff; }
+  .strip i.here { background: #eef3f7; }
+  .strip::after { content: ""; position: absolute; left: calc(25% - 3px); top: -5px; bottom: -5px; width: 5px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 2px #071a2b; }
+  .label { display: flex; justify-content: space-between; margin-bottom: 11px; }
+  .label b { font-weight: 600; }
+  main { position: absolute; }
+  h1 { font-weight: 700; line-height: 1.1; letter-spacing: -.012em; }
+
+  .small .film { height: 400px; left: -770px; top: -120px; }
+  .small main { inset: 34px 30px; }
+  .small .brand { gap: 14px; font-size: 33px; }
+  .small .brand img { width: 54px; }
+  .small p { font-size: 27px; font-weight: 600; line-height: 1.2; margin: 30px 0 26px; }
+  .small .strip { gap: 3px; height: 24px; }
+
+  .large .film { height: 860px; left: -1500px; top: -330px; }
+  .large main { inset: 52px 64px; }
+  .large .brand { gap: 16px; font-size: 32px; }
+  .large .brand img { width: 50px; }
+  .large h1 { font-size: 66px; margin: 26px 0 40px; }
+  .large .strip { gap: 3px; height: 26px; }
+  .large .label { font-size: 24px; }
+  .large .strip + .label { margin-top: 24px; }
+
+  .slide h1 { position: absolute; left: 60px; right: 60px; top: 34px; font-size: 43px; text-align: center; }
+  .slide .shot { position: absolute; left: 60px; top: 112px; width: 1160px; border-radius: 10px; }
+  .ahead .film { height: 1000px; left: -2130px; top: -330px; }
+  .ahead h1 { position: absolute; left: 60px; top: 108px; font-size: 68px; }
+  .ahead main { left: 60px; right: 60px; top: 392px; }
+  .ahead .strip { gap: 3px; height: 32px; }
+  .ahead .label { font-size: 27px; }
+  .ahead .strip + .label { margin-top: 44px; }
+  .ahead footer { position: absolute; left: 60px; bottom: 44px; font-size: 21px; color: #c3d0da; }
+</style>
+<body>
+<script>
+  const what = location.search.slice(1);
+  const strip = (ahead, frames = 100) => `<div class="strip">${Array.from({length: frames}, (_, i) => {
+    const lit = Math.min(1, Math.max(0, frames / 4 + ahead * frames / 100 - i));
+    return `<i class="${i < frames / 4 ? 'seen' : lit === 1 ? 'here' : ''}" ${i >= frames / 4 && lit > 0 && lit < 1 ? `style="background: linear-gradient(90deg, #eef3f7 ${lit * 100}%, #ffffff33 0)"` : ''}></i>`;
+  }).join('')}</div>`;
+  const brand = '<div class="brand"><img src="../../src/icons/logo.svg" alt="">ReelAhead</div>';
+  const evening = '<img class="film" src="shots/landscape.png" alt=""><div class="night"></div>';
+  const both = `<div class="label"><b>A website's own player</b><span>30 seconds ahead</span></div>${strip(2.5)}<div class="label"><b>ReelAhead</b><span>15 minutes ahead, to the end of the film</span></div>${strip(75)}`;
+  const slide = (words, shot) => ['slide', `<h1>${words}</h1><img class="shot" src="shots/${shot}.png" alt="">`];
+  const [name, page] = {
+    'tile-small': ['small', `${evening}<main>${brand}<p>Loads the whole video,<br>not just 30 seconds</p>${strip(75, 32)}</main>`],
+    'tile-large': ['large', `${evening}<main>${brand}<h1>Loads the whole video.<br>Not just the next 30 seconds.</h1>${both}</main>`],
+    '1-whole': slide('The whole video is there, long before you need it', 'player'),
+    '2-ahead': ['ahead', `${evening}<h1>Loads the whole video.<br>Not just the next 30 seconds.</h1><main>${both}</main><footer>The same 20-minute film after five minutes, each on a line of 25 Mbit/s</footer>`],
+    '3-menu': slide('Quality, speed, subtitles, sound and picture', 'menu'),
+    '4-settings': slide('You decide how far it loads ahead', 'settings'),
+  }[what];
+  document.body.className = name;
+  document.body.innerHTML = page;
+</script>

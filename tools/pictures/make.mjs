@@ -1,6 +1,7 @@
 // Makes the pictures for the README and the website: a film of our own, the cover, the menu,
 // the settings, and a clip of the real player with that film. They end up in docs.
 // Usage: deno run -A tools/pictures/make.mjs <build> <vendor> <temp> [cover] [screens] [clip]
+// With STORE, a folder, "screens" also makes the pictures for the browsers' stores there.
 import {launch, sleep, waitFor} from '../../tests/lib/edge.mjs';
 import {playersIn, start, STATE} from '../../tests/lib/browser.mjs';
 const path = (to) => decodeURIComponent(new URL(to, import.meta.url).pathname).replace(/^\/(?=\w:)/, '');
@@ -92,6 +93,13 @@ if (is('screens')) {
     for (const f of await playersIn(b, tab)) if ((await f.run(STATE).catch(() => null))?.isShown) return p = f;
   }, 15000, 50);
   await waitFor(() => p.run('player.status?.isComplete'), 20000, 100);
+  // Over the timeline, with the picture of another moment.
+  const bar = await p.run(`(() => { const r = document.querySelector('.strip').getBoundingClientRect(); return {x: r.x + r.width * .66, y: r.y + r.height / 2}; })()`);
+  await tab.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: bar.x - 4, y: bar.y});
+  await sleep(900);
+  await tab.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: bar.x, y: bar.y});
+  await sleep(900);
+  await tab.shot(`${temp}/player.png`);
   await tab.send('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 500, y: 200});
   await p.run(`(document.querySelector('[data-icon="tune"]').click(), true)`);
   await sleep(900);
@@ -109,6 +117,25 @@ if (is('screens')) {
     await s.shot(`${docs}/settings-${scheme}.png`);
     console.log(await sizeOf(`${docs}/settings-${scheme}.png`));
     await s.shut();
+  }
+  const store = Deno.env.get('STORE');
+  if (store) {
+    await Deno.mkdir(store, {recursive: true});
+    const beside = path('./shots');
+    await Deno.mkdir(beside, {recursive: true});
+    for (const [from, to] of [[landscape, 'landscape.png'], [`${temp}/player.png`, 'player.png'], [`${temp}/menu.png`, 'menu.png'], [`${docs}/settings-light.png`, 'settings.png']]) await Deno.copyFile(from, `${beside}/${to}`);
+    const own = await launch(null, {temp});
+    const s = await own.open('about:blank');
+    for (const [name, width, height] of [['tile-small', 440, 280], ['tile-large', 1400, 560], ['1-whole', 1280, 800], ['2-ahead', 1280, 800], ['3-menu', 1280, 800], ['4-settings', 1280, 800]]) {
+      await own.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false}, s.session);
+      await own.send('Page.navigate', {url: `file:///${path('./store.html')}?${name}`}, s.session);
+      await sleep(900);
+      await own.shot(s.session, `${store}/${name}.png`);
+      console.log(`${width}x${height}`, await sizeOf(`${store}/${name}.png`));
+    }
+    await own.close();
+    await Deno.copyFile(path('../../src/icons/300.png'), `${store}/logo-300.png`);
+    await Deno.remove(beside, {recursive: true});
   }
   await b.close();
   await server.shutdown();

@@ -11,7 +11,7 @@ const contexts = [];
 b.raw.on((m) => m.method === 'Runtime.executionContextCreated' && contexts.push({...m.params.context, session: m.sessionId}));
 await tab.send('Page.navigate', {url: /^https?:/.test(name) ? name : `http://127.0.0.1:${site.port}/${name}`});
 await sleep(Number(ms));
-const own = contexts.filter((c) => c.name === 'ReelAhead');
+const own = contexts.filter((c) => c.name.startsWith('ReelAhead'));
 console.log('contexts', own.length, 'frames', (await b.frames(tab)).map((f) => f.url.slice(0, 80)));
 for (const c of own.slice(-3)) {
   const r = await b.raw.send('Runtime.evaluate', {expression: `(async () => { ${code} })()`, contextId: c.id, awaitPromise: true, returnByValue: true}, c.session).catch((e) => ({error: e.message}));

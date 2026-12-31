@@ -49,7 +49,7 @@ export async function start(kind, build, options) {
   /** Where the extension's own script runs in a page. */
   const worlds = new Map();
   b.on((m) => {
-    if (m.method === 'Runtime.executionContextCreated' && m.params.context.name === 'ReelAhead') worlds.set(m.sessionId, m.params.context.id);
+    if (m.method === 'Runtime.executionContextCreated' && m.params.context.name.startsWith('ReelAhead')) worlds.set(m.sessionId, m.params.context.id);
     if (m.method === 'Target.attachedToTarget') {
       const {sessionId, targetInfo} = m.params;
       inside.set(sessionId, {session: sessionId, parent: m.sessionId, targetId: targetInfo.targetId, type: targetInfo.type, url: targetInfo.url});
