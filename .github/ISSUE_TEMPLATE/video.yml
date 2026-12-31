@@ -41,7 +41,7 @@ body:
     attributes:
       label: Version of ReelAhead
       description: On the extensions page of your browser.
-      placeholder: 1.0.3
+      placeholder: 1.0.5
     validations:
       required: true
   - type: input

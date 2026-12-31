@@ -66,10 +66,12 @@ if (!await exists(landscape) || is('cover')) {
 
 const film = `${temp}/film`;
 if (is('clip') || is('screens')) {
-  if (!await exists(`${film}/film.m3u8`)) {
-    await Deno.mkdir(film, {recursive: true});
-    await ffmpeg('-loop', '1', '-framerate', '30', '-i', landscape, '-t', '60', '-vf', "crop=1280:720:x='(iw-1280)*(0.5-0.5*cos(PI*t/30))':y=0,scale=1920:1080:flags=lanczos,format=yuv420p", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0', `${film}/minute.mp4`);
-    await ffmpeg('-stream_loop', '19', '-i', `${film}/minute.mp4`, '-c', 'copy', '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod', '-hls_segment_filename', `${film}/part_%03d.ts`, `${film}/film.m3u8`);
+  await Deno.mkdir(film, {recursive: true});
+  // In two sizes, as websites have several.
+  for (const [name, scale] of [['film', 'scale=1920:1080:flags=lanczos,'], ['small', '']]) {
+    if (await exists(`${film}/${name}.m3u8`)) continue;
+    await ffmpeg('-loop', '1', '-framerate', '30', '-i', landscape, '-t', '60', '-vf', `crop=1280:720:x='(iw-1280)*(0.5-0.5*cos(PI*t/30))':y=0,${scale}format=yuv420p`, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-g', '60', '-keyint_min', '60', '-sc_threshold', '0', `${film}/${name}.mp4`);
+    await ffmpeg('-stream_loop', '19', '-i', `${film}/${name}.mp4`, '-c', 'copy', '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod', '-hls_segment_filename', `${film}/${name}_%03d.ts`, `${film}/${name}.m3u8`);
   }
 }
 
@@ -80,11 +82,14 @@ if (is('screens')) {
     const [, what, name] = new URL(req.url).pathname.split('/');
     if (what === 'vendor') return new Response(await Deno.readFile(`${vendor}/${name}`), {headers: {'content-type': 'text/javascript'}});
     if (what !== 'film') return new Response(page, {headers: {'content-type': 'text/html'}});
-    // Two qualities, as websites have several.
-    if (name === 'all.m3u8') return new Response(['1280x720', '1920x1080'].reduce((all, size, i) => `${all}#EXT-X-STREAM-INF:BANDWIDTH=${400000 * (i + 1)},RESOLUTION=${size},CODECS="avc1.640028"\nfilm.m3u8?${i}\n`, '#EXTM3U\n'), {headers: {'content-type': 'application/vnd.apple.mpegurl'}});
+    if (name === 'all.m3u8') return new Response([['small', '1280x720'], ['film', '1920x1080']].reduce((all, [which, size], i) => `${all}#EXT-X-STREAM-INF:BANDWIDTH=${400000 * (i + 1)},RESOLUTION=${size},CODECS="avc1.640028"\n${which}.m3u8\n`, '#EXTM3U\n'), {headers: {'content-type': 'application/vnd.apple.mpegurl'}});
     return new Response(await Deno.readFile(`${film}/${name}`), {headers: {'content-type': name.endsWith('m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t'}});
   });
-  const b = await start('edge', build, {temp, args: ['--hide-scrollbars', '--force-device-scale-factor=1.5', '--window-size=1300,900']});
+  // A screen with 1080 lines, and a line that was fast the last time.
+  const b = await start('edge', build, {temp, args: ['--hide-scrollbars', '--force-device-scale-factor=1.5', '--window-size=1300,900', '--screen-info={2880x1620 devicePixelRatio=1.5}']});
+  const own = await b.own('settings/index.html');
+  await own.run('chrome.storage.local.set({speed: 1e8}).then(() => true)');
+  await own.shut();
   const tab = await b.page('about:blank');
   await tab.send('Emulation.setDeviceMetricsOverride', {width: 1120, height: 630, deviceScaleFactor: 1.5, mobile: false});
   await tab.send('Page.navigate', {url: `http://127.0.0.1:${server.addr.port}/`});

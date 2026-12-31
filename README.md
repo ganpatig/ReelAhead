@@ -14,7 +14,7 @@
     <td align="center" width="25%"><h3>All of it</h3>of a 20-minute Full HD film is there after 5 minutes<br><sub>A usual web player: 30 seconds ahead</sub></td>
     <td align="center" width="25%"><h3>0.04 s</h3>to jump to another part of it<br><sub>A usual web player: 1.3 s</sub></td>
     <td align="center" width="25%"><h3>1 TB</h3>is how far you can let it load ahead<br><sub>On the disk, so your memory stays free</sub></td>
-    <td align="center" width="25%"><h3>104 KB</h3>is all of it, without any libraries<br><sub>No account, no ads, no tracking</sub></td>
+    <td align="center" width="25%"><h3>108 KB</h3>is all of it, without any libraries<br><sub>No account, no ads, no tracking</sub></td>
   </tr>
 </table>
 
