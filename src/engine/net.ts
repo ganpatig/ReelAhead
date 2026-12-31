@@ -89,6 +89,11 @@ export class Meter {
     this.bytes = 0;
   }
 
+  /** About a second was measured. That is enough to make plans with. */
+  get isSure(): boolean {
+    return this.slowWeight > 0.08;
+  }
+
   /** 0 as long as nothing is known. */
   get speed(): number {
     // Until half a second was measured, what was measured the last time counts too.
@@ -101,10 +106,14 @@ const SILENCE = 12_000;
 
 export class Net {
   readonly meter: Meter;
+  /** The same, without the time until an answer begins. */
+  readonly flow: Meter;
   /** Servers that only answer the page itself. */
   private readonly viaPage = new Set<string>();
   private readonly waiting = new Map<number, (a: PageAnswer) => void>();
   private nextId = 1;
+  /** Seconds until an answer begins, as a mean. */
+  delay = 0;
 
   /**
    * @param page a line to the page's script
@@ -112,6 +121,7 @@ export class Net {
    */
   constructor(private readonly page: MessagePort | null, private readonly headers: Map<string, Record<string, string>>, guess = 0) {
     this.meter = new Meter(guess);
+    this.flow = new Meter(guess);
     if (page) {
       page.onmessage = (e: MessageEvent<PageAnswer>) => {
         this.waiting.get(e.data.id)?.(e.data);
@@ -163,6 +173,8 @@ export class Net {
     if (wish.signal?.aborted) abort();
     // A server that falls silent is asked again.
     let alarm = setTimeout(() => stop.abort(new TypeError('The server fell silent')), SILENCE);
+    const asked = performance.now();
+    let isBegun = false;
     try {
       const r = await fetch(wish.url, {method: wish.body ? 'POST' : 'GET', body: wish.body as BodyInit | undefined, headers: this.headersFor(wish), credentials: 'include', signal: stop.signal, priority: wish.isUrgent ? 'high' : 'auto'});
       if (!r.ok) {
@@ -181,6 +193,13 @@ export class Net {
       for (;;) {
         const {done, value} = await reader.read();
         if (done) break;
+        if (isBegun) this.flow.add(value.length);
+        else {
+          isBegun = true;
+          this.flow.begin();
+          const took = (performance.now() - asked) / 1000;
+          this.delay = this.delay ? this.delay * 0.7 + took * 0.3 : took;
+        }
         clearTimeout(alarm);
         alarm = setTimeout(() => stop.abort(new TypeError('The server fell silent')), SILENCE);
         this.meter.add(value.length);
@@ -209,6 +228,7 @@ export class Net {
       // What the alarm says counts, not that the fetch was given up.
       throw stop.signal.aborted && !wish.signal?.aborted ? stop.signal.reason : e;
     } finally {
+      if (isBegun) this.flow.end();
       clearTimeout(alarm);
       wish.signal?.removeEventListener('abort', abort);
     }

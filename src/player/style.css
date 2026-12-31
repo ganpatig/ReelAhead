@@ -344,6 +344,58 @@ button.item:active {
 .note button:hover {
   background: var(--hover);
 }
+/* As long as the website's player goes on, the frame is only as large as this. */
+.telling > :not(.banner) {
+  visibility: hidden !important;
+}
+.banner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 0 14px;
+  background: #202020;
+  cursor: default;
+  font-size: 13px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.banner img {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+.banner span {
+  flex: 1;
+}
+.banner button:not(.key) {
+  flex: none;
+  padding: 5px 9px;
+  border-radius: 4px;
+  color: var(--accent);
+}
+.banner button:not(.key):hover {
+  background: var(--hover);
+}
+@media (max-width: 479px) {
+  .telling .banner {
+    flex-wrap: wrap;
+    align-content: center;
+    gap: 2px 6px;
+    padding: 4px 4px 4px 12px;
+  }
+  .banner img {
+    display: none;
+  }
+  .banner span {
+    flex: 1 0 calc(100% - 60px);
+  }
+  .banner button:not(.key) {
+    order: 1;
+    margin-left: -9px;
+  }
+}
 .blink {
   position: absolute;
   top: 50%;

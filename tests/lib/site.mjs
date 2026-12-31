@@ -52,6 +52,7 @@ function pages(other, self) {
     '/mp4-long': () => page('Long MP4', video('src="/media/long.mp4"')),
     '/captions': () => page('MP4 with page captions', video('src="/media/short.mp4" crossorigin', '<track kind="subtitles" srclang="en" label="English" src="/media/subs.vtt" default>')),
     '/hls': () => page('HLS stream', video(), hls('/media/hls/master.m3u8')),
+    '/hls-slow': () => page('HLS stream on a slow line', video('autoplay'), hls('/slow/hls/master.m3u8')),
     '/hls-fmp4': () => page('HLS with separate audio', video(), hls('/media/hlsf/master.m3u8')),
     '/hls-noext': () => page('HLS without a file ending', video(), hls('/api/playlist?id=77&token=abc')),
     '/hls-odd': () => page('HLS whose list has an odd name', video(), hls('/api/x7?id=77')),

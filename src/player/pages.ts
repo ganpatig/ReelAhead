@@ -1,33 +1,17 @@
 // What is in the menus.
 import {api} from '../common/api.ts';
 import {clock, size} from '../common/dom.ts';
-import {type About, linesOf} from '../engine/model.ts';
+import type {About} from '../engine/model.ts';
 import type {Item, Page} from './menu.ts';
 import {NATURAL} from './picture.ts';
 import {nameOf, type Player} from './player.ts';
+import {isTooMuch, qualityName, sayFine, saySlow} from './say.ts';
 import {PLAIN} from './sound.ts';
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 3];
 const times = (n: number): string => `${Number(n.toFixed(2))}×`;
 
-/** 1080p, 2160p60 HDR. */
-export function qualityName(about: About | undefined): string {
-  if (!about) return '';
-  const lines = linesOf(about);
-  if (!lines) return about.rate ? `${Math.round(about.rate / 1000)} kbit/s` : 'Only one';
-  // Films are often cut a little lower than the size they are sold as.
-  const usual = [4320, 2160, 1440, 1080, 720, 480, 360, 240, 144].find((n) => Math.abs(n - lines) <= n * 0.04) || lines;
-  return `${usual}p${(about.fps || 0) > 40 ? Math.round(about.fps!) : ''}${about.isHdr ? ' HDR' : ''}`;
-}
-
 const rateOf = (about: About): string => about.rate ? `${(about.rate / 1e6).toFixed(about.rate < 1e7 ? 1 : 0)} Mbit/s` : '';
-
-/** How much of the video is there in the quality that all of it is going to have. */
-export function sayFine(p: Player): string {
-  const {movie, status, finePart} = p;
-  const aim = qualityName(movie?.video.find((v) => v.id === status?.aim)?.about);
-  return !aim ? '' : status!.isComplete || finePart > 0.995 ? `All of it in ${aim}` : `${Math.floor(finePart * 100)} % in ${aim} so far`;
-}
 
 function quality(p: Player): Page {
   const {movie, status} = p;
@@ -37,6 +21,7 @@ function quality(p: Player): Page {
     {is: 'choice', name: 'Automatic', note: status?.isAuto ? qualityName(p.current?.about) : '', isOn: !!status?.isAuto, pick: () => p.chooseQuality(null)},
     ...all.map((v): Item => ({is: 'choice', name: qualityName(v.about), note: rateOf(v.about), isOn: !status?.isAuto && v.id === status?.video, pick: () => p.chooseQuality(v.id)})),
     ...(fine ? [{is: 'line'}, {is: 'text', text: `Loaded: ${fine[0].toLowerCase()}${fine.slice(1)}`}] satisfies Item[] : []),
+    ...(status && !status.isComplete && isTooMuch(status) ? [{is: 'line'}, {is: 'text', text: saySlow(p)}] satisfies Item[] : []),
     ...(status?.isFull ? [
       ...(fine ? [] : [{is: 'line'} as Item]),
       {is: 'text', text: `There is no room for more: the ${size(status.limit)} for loading ahead are full.`},

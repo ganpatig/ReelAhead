@@ -76,6 +76,7 @@ The last row is the other side of it: if you don't watch to the end, ReelAhead h
 - **Loads the whole video**, up to a limit that you set, from 250 MB to 1 TB. After a jump it first loads from there to the end, then what you skipped. It waits on the disk, not in memory, and is removed when you close the video.
 - **Shows how far you are safe.** The timeline is a strip of film whose frames light up as they arrive, and "10 min ahead" says how long the connection could be gone.
 - **Keeps the quality you choose.** Pick 1080p, 1440p or 4K, and the whole video is loaded in it. *Automatic* starts with what your connection can carry and brings everything up to the best your screen can show.
+- **Copes with a slow line.** The website's own player goes on until enough is loaded, and ReelAhead takes over exactly where that is by then. If it takes a while, it says why.
 - **Shows the exact picture** for any moment when you move along the timeline.
 - **Works next to your ad blocker**, on YouTube too. It is tested with AdGuard.
 - **Saves videos** as one MP4 file, without converting them, where the website allows it.

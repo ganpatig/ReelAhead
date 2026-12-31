@@ -20,24 +20,44 @@ player.getPlayerResponse = () => ({
   streamingData: {adaptiveFormats: now.formats}, playerConfig: {mediaCommonConfig: {mediaUstreamerRequestConfig: {videoPlaybackUstreamerConfig: now.config}}},
 });
 const from64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+/** What the server wants to see again each time. There can be several of the same kind. */
+const notes = ['one', 'two'].map((note) => ({id: 5, value: writeMessage([{id: 1, value: 7}, {id: 2, value: text(note)}])}));
 /** The proof comes a few seconds later, and is much longer then. */
 const proofAt = performance.now() + 5000;
 const proof = () => text((performance.now() > proofAt ? 'proof' : 'no').repeat(performance.now() > proofAt ? 20 : 2));
 
-function* parts(d: Uint8Array) {
-  for (let at = 0; at < d.length;) {
-    const number = () => {
-      const b = d[at];
-      const more = b < 128 ? 0 : b < 192 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4;
-      let v = more === 4 ? 0 : b & (255 >> (more + 1));
-      for (let i = 1; i <= more; i++) v += d[at + i] * 2 ** ((more === 4 ? 0 : 7 - more) + 8 * (i - 1));
-      at += more + 1;
-      return v;
-    };
-    const type = number();
-    const size = number();
-    yield {type, data: d.subarray(at, at + size)};
-    at += size;
+/** The parts of an answer, each as soon as it is there. */
+async function* parts(answer: Response) {
+  const reader = answer.body!.getReader();
+  let d = new Uint8Array(0);
+  for (;;) {
+    let at = 0;
+    for (;;) {
+      const from = at;
+      const number = (): number => {
+        const b = d[at];
+        const more = b === undefined || b < 128 ? 0 : b < 192 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4;
+        if (at + more >= d.length) return NaN;
+        let v = more === 4 ? 0 : b & (255 >> (more + 1));
+        for (let i = 1; i <= more; i++) v += d[at + i] * 2 ** ((more === 4 ? 0 : 7 - more) + 8 * (i - 1));
+        at += more + 1;
+        return v;
+      };
+      const type = number();
+      const size = number();
+      if (!(at + size <= d.length)) {
+        at = from;
+        break;
+      }
+      yield {type, data: d.subarray(at, at + size)};
+      at += size;
+    }
+    const {done, value} = await reader.read();
+    if (done) return;
+    const more = new Uint8Array(d.length - at + value.length);
+    more.set(d.subarray(at));
+    more.set(value, d.length - at);
+    d = more;
   }
 }
 
@@ -48,7 +68,9 @@ async function play(film: Film): Promise<void> {
   video.src = url;
   await new Promise((r) => source.addEventListener('sourceopen', r, {once: true}));
   source.duration = film.length;
-  const [picture, sound] = [film.formats.find((f) => f.mimeType.startsWith('video/'))!, film.formats.find((f) => f.mimeType.startsWith('audio/'))!];
+  // On a slow line it is content with the smallest picture.
+  const pictures = film.formats.filter((f) => f.mimeType.startsWith('video/'));
+  const [picture, sound] = [pictures.at(location.search.includes('small') ? -1 : 0)!, film.formats.find((f) => f.mimeType.startsWith('audio/'))!];
   const buffers = new Map([picture, sound].map((f) => [f.itag, source.addSourceBuffer(f.mimeType)]));
   const known = new Set<number>();
   let count = 0;
@@ -67,13 +89,13 @@ async function play(film: Film): Promise<void> {
     const id = (f: Film['formats'][number]) => writeMessage([{id: 1, value: f.itag}, {id: 2, value: BigInt(f.lastModified)}]);
     const body = writeMessage([
       {id: 1, value: writeMessage([{id: 28, value: Math.round(end * 1000)}, {id: 40, value: 3}])}, ...[picture, sound].filter((f) => known.has(f.itag)).map((f) => ({id: 2, value: id(f)})),
-      {id: 5, value: from64(film.config)}, {id: 19, value: writeMessage([{id: 1, value: writeMessage([{id: 16, value: 1}])}, {id: 2, value: proof()}])},
+      {id: 5, value: from64(film.config)}, {id: 16, value: id(sound)}, {id: 17, value: id(picture)}, {id: 19, value: writeMessage([{id: 1, value: writeMessage([{id: 16, value: 1}])}, {id: 2, value: proof()}, ...notes])},
     ]);
-    const answer = new Uint8Array(await (await fetch(new Request(`https://rr1.googlevideo.com/videoplayback?id=${film.id}&rn=${++count}`, {method: 'POST', body: body as BodyInit}))).arrayBuffer());
-    if (video.src !== url) return;
+    const answer = await fetch(new Request(`https://rr1.googlevideo.com/videoplayback?id=${film.id}&rn=${++count}`, {method: 'POST', body: body as BodyInit}));
+    if (isOver()) return;
     const open = new Map<number, {itag: number; data: Uint8Array[]}>();
     let got = 0;
-    for (const p of parts(answer)) {
+    for await (const p of parts(answer)) {
       if (p.type === 20) {
         const h = readMessage(p.data);
         open.set(numberIn(h, 1), {itag: numberIn(h, 3), data: []});
@@ -96,7 +118,15 @@ async function play(film: Film): Promise<void> {
   }
 }
 
-(window as unknown as {show(name: string): void}).show = (name) => void play(films[name]);
+Object.assign(window, {
+  /** Goes on to another film. The address changes first. */
+  show(name: string) {
+    history.pushState(null, '', location.search.replace(/v=\w+/, `v=${name}`));
+    void play(films[name]);
+  },
+  /** The same one once more, as YouTube's player does it by itself now and then. */
+  again: () => void play(now),
+});
 // First an advert, as so often.
 if (location.search.includes('advert')) {
   void play(films.advert);

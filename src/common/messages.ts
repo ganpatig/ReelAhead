@@ -56,6 +56,8 @@ export type ToPlayer =
   | {is: 'wait'}
   | {is: 'next'; about: PageAbout; streams: Seen[]; video: VideoState}
   | {is: 'show'; at: number; isPlaying: boolean}
+  /** What the website's own player does. It is the one to be seen until ours is shown. */
+  | {is: 'site'; video: VideoState}
   | {is: 'sync'; at?: number; isPlaying?: boolean}
   | {is: 'key'; key: string; shift: boolean; alt: boolean; ctrl: boolean; isRepeat: boolean}
   | {is: 'place'; place: Place}
@@ -65,6 +67,11 @@ export type ToPlayer =
 export type FromPlayer =
   /** The first picture is there: it can be shown. `length`: how long it really is. */
   | {is: 'ready'; length: number}
+  /**
+   * It isn't ready yet, but something is arriving. `isTelling`: it takes so long that it says
+   * why, in a note over the website's player.
+   */
+  | {is: 'coming'; isTelling: boolean}
   | {is: 'failed'; why: string; isLocked: boolean}
   | {is: 'state'; at: number; isPlaying: boolean; speed: number; isFull: boolean}
   | {is: 'ended'}
@@ -93,6 +100,8 @@ export interface VideoState {
   length: number;
   lines: number;
   isPlaying: boolean;
+  /** It really gets on. On a slow line it may have to wait although it is playing. */
+  isMoving: boolean;
   isMuted: boolean;
   volume: number;
   speed: number;

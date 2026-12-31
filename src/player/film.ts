@@ -1,11 +1,13 @@
 // The picture itself: a video element, and the engine that keeps it supplied.
 import {LocalSink, serveSink} from '../engine/sink.ts';
 import type {Kind} from '../engine/model.ts';
-import type {FromEngine, Opened, Status, Stream, Task, ToEngine, Wishes} from '../engine/talk.ts';
+import type {FromEngine, Opened, Site, Status, Stream, Task, ToEngine, Wishes} from '../engine/talk.ts';
 import type {Cue} from '../engine/captions.ts';
 
 export interface FilmEvents {
   opened(movie: Opened): void;
+  /** There is enough where the website's player is. */
+  met(): void;
   status(status: Status): void;
   cues(id: number, cues: Cue[]): void;
   failed(why: string, isLocked: boolean): void;
@@ -121,6 +123,8 @@ export class Film {
         break;
       case 'cues': on.cues(m.id, m.cues); break;
       case 'jump': if (video.readyState < 3) video.currentTime = m.to; break;
+      case 'aim': if (this.movie) this.goTo(m.at); break;
+      case 'met': on.met(); break;
       case 'again': video.currentTime += 0; break;
       case 'preview':
         this.previews.get(m.id)?.(m.image);
@@ -146,6 +150,20 @@ export class Film {
       this.movie = {how: 'Played by the browser', duration: video.duration, isLive: video.duration === Infinity, isKept: false, at, video: [], audio: [], text: []};
       this.on.opened(this.movie);
     }, {once: true});
+  }
+
+  /**
+   * Goes somewhere else, also before the browser has read the start of the movie. Until then it
+   * says nothing when it is told to, and may even forget about it.
+   */
+  goTo(at: number): void {
+    this.video.currentTime = at;
+    this.send({is: 'seek', at});
+  }
+
+  /** What the website's own player does, as long as that is the one to be seen. */
+  follow(site: Site): void {
+    this.send({is: 'site', site});
   }
 
   /** Other qualities of the same movie, from playlists of their own. */

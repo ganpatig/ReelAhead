@@ -39,6 +39,8 @@ interface Line {
   cut: number | null;
   /** The user has picked it and is waiting to see it. */
   isPicked: boolean;
+  /** Of the last piece, only the beginning was given. */
+  isPart: boolean;
   /** Seconds it takes in advance. Less if the browser says it is full. */
   ahead: number;
 }
@@ -91,7 +93,7 @@ export class Feeder {
     for (const [lane, reel] of Object.entries(reels) as [Lane, Reel][]) {
       const line = this.lines.get(lane);
       if (!line) {
-        this.lines.set(lane, {lane, reel, ranges: [], fed: new Map(), init: null, mime: '', isBusy: false, isAgain: false, isDone: false, cut: null, isPicked: false, ahead: AHEAD});
+        this.lines.set(lane, {lane, reel, ranges: [], fed: new Map(), init: null, mime: '', isBusy: false, isAgain: false, isDone: false, cut: null, isPicked: false, isPart: false, ahead: AHEAD});
       } else if (line.reel !== reel) {
         line.reel = reel;
         line.isDone = false;
@@ -206,7 +208,7 @@ export class Feeder {
     }
     const range = this.rangeAt(line, at);
     const edge = range ? range[1] : at;
-    if (edge - at >= line.ahead || this.isTooEarly(line, edge, at)) return false;
+    if (edge - at >= line.ahead || this.isTooEarly(line, edge, at) || (lane === 'audio' && this.soundUntil(at) < edge + TAIL)) return false;
     const found = this.next(line, edge, at);
     if (found === 'end') {
       line.isDone = true;
@@ -234,6 +236,21 @@ export class Feeder {
     return !!range && edge > range[1] - TAIL;
   }
 
+  /**
+   * On a slow line the picture may have to wait. Browsers would let the sound go on for a few
+   * seconds then, and leave out the pictures for that. A piece of sound is often much longer
+   * than one of the picture. So there is only as much sound as there is picture.
+   */
+  private soundUntil(at: number): number {
+    const video = this.lines.get('video');
+    if (!video || video.isDone) return Infinity;
+    const {reel, ranges} = video;
+    const range = ranges.find(([from, to]) => from <= at + NEAR && to > at - 0.5);
+    const edge = range ? range[1] : at;
+    const next = reel.pieces[reel.indexAt(edge + (range ? 0.05 : 0))];
+    return !next || reel.isHere(next) || this.supply.lasts(reel, next) ? Infinity : edge;
+  }
+
   /** Hands a piece to the browser. False if there is no point in going on at once. */
   private async give(line: Line, reel: Reel, piece: Piece, isNear = false): Promise<boolean> {
     const {lane} = line;
@@ -244,21 +261,28 @@ export class Feeder {
     }
     if (!await this.begin(line, ready.mime)) return false;
     const at = this.supply.at();
+    const here = this.rangeAt(line, at);
+    const until = lane === 'audio' && !ready.isTimeless ? this.soundUntil(at) : Infinity;
+    const isAll = until > ready.end - TAIL;
     const wasDry = !line.ranges.some(([from, to]) => from <= at && to > at);
     try {
       const init = line.init === ready.init && line.mime === ready.mime ? null : ready.init;
       line.init = ready.init;
       line.mime = ready.mime;
-      line.ranges = await this.sink.append(lane, ready.mime, init, ready.data, ready.isTimeless ? ready.start : null);
+      // Firefox only takes whole sounds of a few milliseconds, and must not miss one in between.
+      const from = here && here[1] > ready.start && here[1] < ready.end ? here[1] - (isQuick ? 0.005 : 0) : 0;
+      line.ranges = await this.sink.append(lane, ready.mime, init, ready.data, ready.isTimeless ? ready.start : null, isAll && !line.isPart ? null : [from, isAll ? Infinity : until]);
       this.isFinished = false;
+      line.isPart = !isAll;
+      if (!isAll) return true;
       line.fed.set(piece, reel);
       const sound = lane === 'video' && this.lines.get('audio');
       if (sound) void this.run(sound);
       if (isNear) this.supply.onTorn(false);
       // It had come to an end before this place. If there is a gap in between, the browser
       // doesn't get over that by itself.
-      const here = wasDry && line.ranges.find(([from, to]) => from <= at && to > at);
-      if (here && line.ranges.some(([, to]) => to < here[0] && to > at - BEHIND)) this.supply.onTorn(true);
+      const now = wasDry && line.ranges.find(([from, to]) => from <= at && to > at);
+      if (now && line.ranges.some(([, to]) => to < now[0] && to > at - BEHIND)) this.supply.onTorn(true);
       return true;
     } catch (e) {
       line.init = null;

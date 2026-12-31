@@ -28,8 +28,19 @@ export interface Wishes {
   langs: string[];
 }
 
+/** What the website's own player does, as long as that is the one to be seen. */
+export interface Site {
+  at: number;
+  isPlaying: boolean;
+  /** It really gets on, and doesn't have to wait. */
+  isMoving: boolean;
+  speed: number;
+}
+
 export interface Task {
   streams: Stream[];
+  /** Null if nothing else is to be seen meanwhile. */
+  site: Site | null;
   /** How long the website's own video is. 0 if that isn't known, Infinity for a live one. */
   length: number;
   /** The size it plays at. */
@@ -74,7 +85,15 @@ export interface Status {
   /** There is no room for what is still missing. */
   isFull: boolean;
   isOnDisk: boolean;
+  /** Bits that arrive in a second. 0 if nobody knows. */
   speed: number;
+  /** The same without the time until an answer begins, and the bits that a second of the film has. */
+  flow: number;
+  needs: number;
+  /** Seconds until it can take over from the website's player. Infinity if that can't be said. */
+  wait: number;
+  /** All the bytes that have ever come. */
+  got: number;
   requests: number;
   video: number | null;
   audio: number | null;
@@ -88,6 +107,7 @@ export type ToEngine =
   | {is: 'open'; task: Task; page: MessagePort | null; sink: MessagePort | null}
   | {is: 'time'; at: number; isPlaying: boolean; isWaiting: boolean; pace: number}
   | {is: 'seek'; at: number}
+  | {is: 'site'; site: Site}
   | {is: 'choose'; kind: Kind; id: number | null}
   | {is: 'wishes'; wishes: Wishes}
   | {is: 'add'; streams: Stream[]}
@@ -104,6 +124,10 @@ export type FromEngine =
   | {is: 'choices'; video: Choice[]}
   | {is: 'cues'; id: number; cues: Cue[]}
   | {is: 'jump'; to: number}
+  /** The website can't be caught up with where it is. This is where it can be met. */
+  | {is: 'aim'; at: number}
+  /** There is enough where the website is: it can be relieved. */
+  | {is: 'met'}
   /** The picture has to be looked up anew, where it is. */
   | {is: 'again'}
   | {is: 'native'; url: string}

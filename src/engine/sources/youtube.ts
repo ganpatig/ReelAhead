@@ -50,6 +50,8 @@ const SOUND = 1;
 const BOTH = 3;
 /** The server sends about this much from the moment that is asked for. */
 const REACH = 16;
+/** A line is slow if a piece takes longer than this many seconds. */
+const SLOW = 0.6;
 /** The server is content with the proof in the pattern. With anything else it stops soon. */
 const PROVEN = 1;
 /** Where adverts would be, it wants one to wait. That is hardly ever longer than this. */
@@ -58,6 +60,14 @@ const LONGEST_WAIT = 20_000;
 const KEEP = 2;
 
 class NeedsProof extends Error {}
+
+/** What becomes of an answer while it comes in. */
+interface Takes {
+  /** Called with each piece as soon as it is complete. True ends the answer. */
+  piece(start: number, isHead: boolean, d: Uint8Array): boolean;
+  /** How much there is of a piece so far, and how much it is going to be. */
+  some?(start: number, got: number, size: number): void;
+}
 
 /** Everything that is said to the server goes through here. */
 class Talk {
@@ -70,9 +80,10 @@ class Talk {
   private scout: Promise<void> | null = null;
   /**
    * What the server has given out to be shown again with every question, by its kind. Without
-   * it nothing comes from where the adverts in a film would be.
+   * it nothing comes from where the adverts in a film would be. The page's player may have
+   * several of the same kind.
    */
-  private readonly notes = new Map<number, Uint8Array>();
+  private readonly notes = new Map<number, Uint8Array[]>();
   /** Those that it wants to see. Of the others it only wants to know that they are there. */
   private readonly shown = new Set<number>();
 
@@ -81,13 +92,17 @@ class Talk {
     this.takeNotes();
   }
 
+  /** All that the page lists. */
+  get tracks(): YoutubeFormat[] {
+    return this.seed.formats;
+  }
+
   /** The page's player has got some as well. */
   private takeNotes(): void {
-    for (const f of inside(this.pattern, 19)) {
-      if (f.id !== 5) continue;
-      const note = readMessage(f.value as Uint8Array);
-      this.notes.set(numberIn(note, 1), one(note, 2) as Uint8Array);
-      this.shown.add(numberIn(note, 1));
+    const own = inside(this.pattern, 19).filter((f) => f.id === 5).map((f) => readMessage(f.value as Uint8Array));
+    for (const kind of new Set(own.map((note) => numberIn(note, 1)))) {
+      this.notes.set(kind, own.filter((note) => numberIn(note, 1) === kind).map((note) => one(note, 2) as Uint8Array));
+      this.shown.add(kind);
     }
   }
 
@@ -117,9 +132,8 @@ class Talk {
   /**
    * Asks for one track from a moment on.
    * @param other the other track, which it is told is all there
-   * @param onPiece called with each piece as soon as it is complete. True ends the answer.
    */
-  private async send(own: YoutubeReel, other: YoutubeReel | null, at: number, isKnown: boolean, signal: AbortSignal, onPiece: (start: number, isHead: boolean, d: Uint8Array) => boolean): Promise<void> {
+  private async send(own: YoutubeReel, other: YoutubeReel | null, at: number, isKnown: boolean, signal: AbortSignal, takes: Takes): Promise<void> {
     const isSound = own.about.kind === 'audio';
     const ids = (r: YoutubeReel | null, is: boolean) => r && is ? [r.formatId] : [];
     const state = change(inside(this.pattern, 1), {
@@ -128,7 +142,7 @@ class Talk {
       16: undefined, 21: own.about.height || 0,
     });
     const about = inside(this.pattern, 19);
-    const notes = [...this.notes].filter(([kind]) => this.shown.has(kind)).map(([kind, value]) => writeMessage([{id: 1, value: kind}, {id: 2, value}]));
+    const notes = [...this.notes].filter(([kind]) => this.shown.has(kind)).flatMap(([kind, all]) => all.map((value) => writeMessage([{id: 1, value: kind}, {id: 2, value}])));
     const kept = new Set([...numbersIn(about, 6), ...this.notes.keys()].filter((kind) => !this.notes.has(kind) || !this.shown.has(kind)));
     const has = other && !isSound ? [writeMessage([{id: 1, value: other.formatId}, {id: 2, value: 0}, {id: 3, value: 86_400_000}, {id: 4, value: 1}, {id: 5, value: 100_000}])] : [];
     const body = writeMessage(change(this.pattern, {
@@ -146,27 +160,32 @@ class Talk {
     let hasMoved = false;
     let wait = 0;
     let trouble = '';
-    const open = new Map<number, {start: number; isHead: boolean; isOwn: boolean; parts: Uint8Array[]}>();
+    const open = new Map<number, {start: number; isHead: boolean; isOwn: boolean; parts: Uint8Array[]; got: number; size: number}>();
     let read = 0;
     const take = (all: Uint8Array): void => {
       for (;;) {
-        const next = readPart(all, read);
-        if (!next || isOver) return;
+        const next = isOver ? null : readPart(all, read);
+        if (!next) break;
         read = next.end;
         const {data} = next;
         switch (next.type) {
           case Got.Header: {
             const h = readMessage(data);
-            open.set(numberIn(h, 1), {start: numberIn(h, 11) / 1000, isHead: !!numberIn(h, 8), isOwn: numberIn(h, 3) === own.format.itag, parts: []});
+            open.set(numberIn(h, 1), {start: numberIn(h, 11) / 1000, isHead: !!numberIn(h, 8), isOwn: own.isFrom(numberIn(h, 3), one(h, 5)), parts: [], got: 0, size: numberIn(h, 14)});
             break;
           }
-          case Got.Media: open.get(data[0])?.parts.push(data.slice(1)); break;
+          case Got.Media: {
+            const to = open.get(data[0]);
+            to?.parts.push(data.slice(1));
+            if (to) to.got += data.length - 1;
+            break;
+          }
           case Got.End: {
             const done = open.get(data[0]);
             open.delete(data[0]);
             if (!done?.isOwn) break;
             hasMedia = true;
-            if (onPiece(done.start, done.isHead, join([EMPTY, ...done.parts]))) {
+            if (takes.piece(done.start, done.isHead, join([EMPTY, ...done.parts]))) {
               isOver = true;
               stop.abort(new Error('That is enough'));
             }
@@ -177,7 +196,7 @@ class Talk {
             const note = readMessage(data);
             const [kind, value] = [numberIn(note, 1), one(note, 3)];
             if (!(value instanceof Uint8Array) || !value.length) break;
-            if (numberIn(note, 5) !== KEEP || !this.notes.has(kind)) this.notes.set(kind, value.slice());
+            if (numberIn(note, 5) !== KEEP || !this.notes.has(kind)) this.notes.set(kind, [value.slice()]);
             if (numberIn(note, 4)) this.shown.add(kind);
             break;
           }
@@ -205,6 +224,9 @@ class Talk {
           case Got.Error: trouble = `YouTube says no (${next.type})`; break;
         }
       }
+      // What is left over belongs to the piece that is just coming.
+      const now = isOver ? undefined : [...open.values()].at(-1);
+      if (now?.isOwn && !now.isHead) takes.some?.(now.start, now.got + all.length - read, now.size);
     };
     try {
       const {data} = await this.env.net.get({url: url.href, body, signal: stop.signal, isUrgent: true, onData: take});
@@ -284,7 +306,17 @@ function readPart(d: Uint8Array, from: number): {type: number; data: Uint8Array;
 interface Trip {
   from: number;
   to: number;
+  /** Where the piece starts that is just coming. */
+  now: number;
+  /** Nobody wants any of it any more. */
+  stop: AbortController;
   done: Promise<void>;
+}
+const isIn = ({from, to}: Trip, {start}: Piece): boolean => start >= from - 0.01 && start < to;
+/** Somebody who waits for a piece. */
+interface Waiter {
+  take(d: Uint8Array): void;
+  some(got: number, size: number): void;
 }
 
 class YoutubeReel extends StreamReel {
@@ -293,7 +325,7 @@ class YoutubeReel extends StreamReel {
   other: YoutubeReel | null = null;
   /** Pieces that came along with others, by where they start. */
   private readonly early = new Map<Piece, Uint8Array>();
-  private readonly waiting = new Map<Piece, (d: Uint8Array) => void>();
+  private readonly waiting = new Map<Piece, Waiter>();
   private trips: Trip[] = [];
 
   constructor(about: About, env: Env, readonly format: YoutubeFormat, private readonly talk: Talk, private readonly length: number) {
@@ -303,32 +335,80 @@ class YoutubeReel extends StreamReel {
 
   protected override shiftOf = (): number => 0;
 
+  /** With dubbed sounds, several tracks go by the same number. */
+  isFrom(itag: number, xtags: unknown): boolean {
+    if (itag !== this.format.itag) return false;
+    const name = xtags instanceof Uint8Array ? new TextDecoder().decode(xtags) : '';
+    return !name || name === this.format.xtags || !this.talk.tracks.some((f) => f.itag === itag && f.xtags === name);
+  }
+
+  /** On a slow line, what isn't needed at once holds up what is. */
+  private get isSlow(): boolean {
+    const {speed} = this.env.net.flow;
+    const rate = (this.about.rate || 0) + (this.other?.about.rate || 0);
+    return speed > 0 && rate * 5 / speed > SLOW;
+  }
+
   protected async load(): Promise<void> {
     const early: {start: number; d: Uint8Array}[] = [];
     const begun = this.startAt;
     await new Promise<void>((resolve, reject) => {
-      const trip: Trip = {from: begun, to: begun + REACH, done: Promise.resolve()};
+      const trip = this.newTrip(begun, begun + REACH);
       const take = (start: number, isHead: boolean, d: Uint8Array): boolean => {
         if (isHead) {
           try {
             this.learnFrom(d);
+            // It begins with the piece that this moment is in, and not in the middle of it.
+            trip.from = Math.min(begun, this.pieces[this.indexAt(begun)]?.start ?? begun);
             early.forEach((e) => this.arrive(e.start, e.d));
             resolve();
           } catch (e) {
             reject(e);
           }
-        } else if (this.pieces.length) this.arrive(start, d);
-        else early.push({start, d});
+        } else if (this.pieces.length) {
+          this.arrive(start, d);
+          // The sound that comes later would hold up the picture that is needed now.
+          if (this.about.kind === 'audio' && this.isSlow) trip.to = Math.min(trip.to, begun + 4);
+          return this.isLast(trip, start);
+        } else early.push({start, d});
         return false;
       };
       const begin = async (): Promise<void> => {
         // At first it may only say where else to ask, or that it takes a moment.
-        for (let tries = 0; tries < 6 && !this.pieces.length; tries++) await this.go(begun, false, this.env.stop, take);
+        for (let tries = 0; tries < 6 && !this.pieces.length; tries++) await this.go(begun, false, trip.stop.signal, {piece: take, some: (...what) => this.hear(trip, ...what)});
         if (!this.pieces.length) throw new Unknown('YouTube did not send its beginning');
       };
-      trip.done = begin().catch(reject).finally(() => this.trips = this.trips.filter((t) => t !== trip));
-      this.trips.push(trip);
+      trip.done = begin().catch(reject).finally(() => this.end(trip));
     });
+  }
+
+  private newTrip(from: number, to: number): Trip {
+    const stop = new AbortController();
+    this.env.stop.addEventListener('abort', () => stop.abort(this.env.stop.reason), {signal: stop.signal});
+    const trip: Trip = {from, to, now: from, stop, done: Promise.resolve()};
+    // Nothing else may hold it up that nobody waits for. What is just coming may still be of use.
+    if (this.isSlow) for (const t of this.trips) t.to = Math.min(t.to, Math.max(t.now, ...[...this.waiting.keys()].filter((p) => isIn(t, p)).map((p) => p.start)) + 0.3);
+    this.trips.push(trip);
+    return trip;
+  }
+
+  /** Whether nothing else is to come of it after the piece that starts there. */
+  private isLast(trip: Trip, start: number): boolean {
+    return !this.pieces.some((p) => p.start > start + 0.3 && isIn(trip, p));
+  }
+
+  /** It can be waited for there, unless a lot that nobody wants would come before it. */
+  private isSoonIn(trip: Trip, piece: Piece): boolean {
+    return isIn(trip, piece) && !(this.isSlow && this.pieces.some((p) => p.start > trip.now + 0.3 && p.end < piece.start + 0.3 && !this.waiting.has(p) && !this.early.has(p) && !this.isHere(p)));
+  }
+
+  private end(trip: Trip, why?: unknown): void {
+    this.trips = this.trips.filter((t) => t !== trip);
+    trip.stop.abort(why);
+  }
+
+  private pieceFrom(start: number): Piece | undefined {
+    return this.pieces.find((p) => Math.abs(p.start - start) < 0.6);
   }
 
   /** The start of the file: what it is, and the table of its pieces. */
@@ -342,20 +422,27 @@ class YoutubeReel extends StreamReel {
   }
 
   private arrive(start: number, d: Uint8Array): void {
-    const piece = this.pieces.find((p) => Math.abs(p.start - start) < 0.6 && !p.got);
-    if (!piece) return;
-    const tell = this.waiting.get(piece);
-    if (tell) {
+    const piece = this.pieceFrom(start);
+    if (!piece || piece.got) return;
+    const waiter = this.waiting.get(piece);
+    if (waiter) {
       this.waiting.delete(piece);
-      tell(d);
+      waiter.take(d);
     } else this.early.set(piece, d);
   }
 
+  /** A little more of a piece has come. */
+  private hear(trip: Trip, start: number, got: number, size: number): void {
+    trip.now = start;
+    const piece = this.pieceFrom(start);
+    if (piece) this.waiting.get(piece)?.some(got, size);
+  }
+
   /** Asks, and if a better proof is wanted, gets one and asks again. */
-  private async go(at: number, isKnown: boolean, signal: AbortSignal, onPiece: (start: number, isHead: boolean, d: Uint8Array) => boolean): Promise<void> {
+  private async go(at: number, isKnown: boolean, signal: AbortSignal, takes: Takes): Promise<void> {
     for (let tries = 0; ; tries++) {
       try {
-        return await this.talk.ask(this, this.other, at, isKnown, signal, onPiece);
+        return await this.talk.ask(this, this.other, at, isKnown, signal, takes);
       } catch (e) {
         if (!(e instanceof NeedsProof) || tries > 7 || signal.aborted) throw e;
         await this.talk.renew();
@@ -363,7 +450,7 @@ class YoutubeReel extends StreamReel {
     }
   }
 
-  override async bring(piece: Piece, _: Part, signal: AbortSignal): Promise<Uint8Array> {
+  override async bring(piece: Piece, _: Part, signal: AbortSignal, some: Waiter['some']): Promise<Uint8Array> {
     const take = (): Uint8Array | undefined => {
       const d = this.early.get(piece);
       this.early.delete(piece);
@@ -372,23 +459,29 @@ class YoutubeReel extends StreamReel {
     for (let tries = 0; tries < 4; tries++) {
       const here = take();
       if (here) return here;
-      const coming = new Promise<Uint8Array>((resolve) => this.waiting.set(piece, resolve));
-      let trip = this.trips.find((t) => piece.start >= t.from - 0.01 && piece.start < t.to);
+      const coming = new Promise<Uint8Array>((take) => this.waiting.set(piece, {take, some}));
+      let trip = this.trips.find((t) => this.isSoonIn(t, piece));
       if (!trip) {
         // What is there already needn't come again.
         const next = this.pieces.find((p) => p.start > piece.start && this.isHere(p));
-        const mine: Trip = {from: piece.start, to: Math.min(piece.start + REACH, next?.start ?? Infinity), done: Promise.resolve()};
-        const last = this.pieces.filter((p) => p.start >= mine.from - 0.01 && p.start < mine.to).at(-1)!;
-        // It isn't given up when only one of its pieces is: the others still want theirs.
-        mine.done = this.go(piece.start + 0.001, true, this.env.stop, (start, isHead, d) => {
-          if (!isHead) this.arrive(start, d);
-          return start >= last.start - 0.3;
-        }).finally(() => this.trips = this.trips.filter((t) => t !== mine));
-        this.trips.push(mine);
+        const reach = this.about.kind === 'audio' && this.isSlow ? 1 : REACH;
+        const mine = this.newTrip(piece.start, Math.min(piece.start + reach, next?.start ?? Infinity));
+        mine.done = this.go(piece.start + 0.001, true, mine.stop.signal, {
+          piece: (start, isHead, d) => {
+            if (!isHead) this.arrive(start, d);
+            return !isHead && this.isLast(mine, start);
+          }, some: (...what) => this.hear(mine, ...what),
+        }).finally(() => this.end(mine));
         trip = mine;
       }
-      const gone = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), {once: true}));
-      const d = await Promise.race([coming, gone, trip.done.then(() => new Promise<undefined>((r) => setTimeout(() => r(undefined), 0)))]);
+      const own = trip;
+      const gone = new Promise<never>((_, reject) => signal.addEventListener('abort', () => {
+        this.waiting.delete(piece);
+        // It goes on if somebody else still wants something of it.
+        if (![...this.waiting.keys()].some((p) => isIn(own, p))) this.end(own, signal.reason);
+        reject(signal.reason);
+      }, {once: true}));
+      const d = await Promise.race([coming, gone, own.done.then(() => new Promise<undefined>((r) => setTimeout(() => r(undefined), 0)))]);
       this.waiting.delete(piece);
       if (d) return d;
     }

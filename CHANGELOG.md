@@ -1,5 +1,14 @@
 # What is new
 
+## 1.0.5 (31 December 2026)
+
+- **It copes with slow lines.** When YouTube or another website hardly sends anything, ReelAhead used to run after the website's player and give up after 25 seconds. Now it loads a place a little further on, and takes over exactly when the website gets there.
+- If that takes a while, a note over the website's player says why. *Use Automatic* in it makes it quicker.
+- When a video has to wait for the line, sound and picture stop together, and the player says how much the chosen quality needs and how much arrives.
+- *Automatic* notices at once if the line is slower than the last time. It also no longer sticks to a large size on a slow line because the browser has doubts about a small one.
+- On YouTube, the first piece of each video was loaded twice. Now it starts with half of the data.
+- YouTube's own player sometimes begins anew by itself. ReelAhead then plays on, where it used to let go of the video.
+
 ## 1.0.4 (31 December 2026)
 
 - In the browsers' stores it has a name and a description that say what it does. Nothing else has changed.

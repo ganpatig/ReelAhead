@@ -84,7 +84,7 @@ function loading(): HTMLElement[] {
     r,
     row('Requests at a time', 'More can be faster if a server is slow. Automatic takes six, and three once there is plenty.',
         choose('Requests at a time', settings.connections, [[0, 'Automatic'], [1, '1'], [2, '2'], [4, '4'], [6, '6'], [8, '8'], [12, '12'], [16, '16']], (v) => void save({connections: v}))),
-    row('Quality to start with', 'Automatic goes by your connection at first. Once everything is loaded, it brings all of it up to the best that your screen can show. If you choose a quality, you never see less than what you chose.',
+    row('Quality to start with', 'Automatic goes by your connection at first. Once everything is loaded, it brings all of it up to the best that your screen can show. If you choose a quality, you never see less than what you chose. If your line is too slow for it, the website\'s own player goes on until enough is there.',
         choose('Quality to start with', settings.quality, [['auto', 'Automatic'], ['best', 'Always the best'], [2160, '2160p'], [1440, '1440p'], [1080, '1080p'], [720, '720p'], [480, '480p']], (v) => void save({quality: v}))),
   ];
 }

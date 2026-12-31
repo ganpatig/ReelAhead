@@ -8,11 +8,12 @@ import {DEFAULTS, saveSettings, type Settings} from '../common/settings.ts';
 import type {Cue} from '../engine/captions.ts';
 import {linesOf} from '../engine/model.ts';
 import type {Sort} from '../engine/sources/open.ts';
-import type {Choice, Opened, Status, Wishes} from '../engine/talk.ts';
+import type {Choice, Opened, Site, Status, Wishes} from '../engine/talk.ts';
 import {Film} from './film.ts';
 import {allKeys} from './keys.ts';
 import {Picture} from './picture.ts';
 import {keepPlace, placeOf} from './places.ts';
+import {isTooMuch, saySlow} from './say.ts';
 import {Sound} from './sound.ts';
 
 /** Subtitles, wherever they come from. */
@@ -32,6 +33,9 @@ export interface Saving {
   /** From 0 to 1. */
   done: number;
 }
+
+/** If it takes longer than this until it can take over, it says why. In milliseconds. */
+const SILENT = 8000;
 
 /** Used with fingers only: a phone or a tablet. */
 const isByFinger = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
@@ -61,7 +65,12 @@ export class Player {
   isRushing = false;
   private line: MessagePort | null = null;
   private readonly listeners = new Set<(what: Change) => void>();
+  /** What the website's own player does, or did when this one took its place. */
   private start: VideoState | null = null;
+  /** Called when there is enough to take its place. */
+  private relieve: (() => void) | null = null;
+  /** It takes long. The website's player goes on, with a note over it that says why. */
+  isTelling = false;
   private lastKept = 0;
   private wordsId = -1;
 
@@ -71,8 +80,11 @@ export class Player {
   constructor(readonly video: HTMLVideoElement) {
     this.film = new Film(video, {
       opened: (m) => void this.opened(m),
+      met: () => this.relieve?.(),
       status: (s) => {
         this.status = s;
+        this.sayComing();
+        this.explain();
         this.tell('loaded');
       },
       cues: (id, cues) => this.take(id, cues),
@@ -137,30 +149,42 @@ export class Player {
   private async go(about: PageAbout, streams: Seen[], start: VideoState, net: MessagePort): Promise<void> {
     this.about = about;
     this.start = start;
+    this.openedAt = performance.now();
+    this.isTelling = false;
     let {at} = start;
     if (this.settings.resume && at < 5 && start.isFresh) {
       const kept = await placeOf(about.url, start.length).catch(() => 0);
-      if (kept) {
-        at = start.at = kept;
-        this.resumed = kept;
-      }
+      if (kept) at = start.at = this.resumed = kept;
     }
     this.words = about.captions.map((c) => ({id: this.wordsId--, name: c.label || languageName(c.lang) || 'Subtitles', lang: c.lang, cues: [], isStreamed: false, url: c.url}));
     // Where the website will be by the time there is a picture.
-    if (start.isPlaying) at += (Date.now() - start.when) / 1000 * start.speed + 0.4;
+    if (start.isPlaying) at = this.siteAt + 0.4;
     // A file that the page's own video element loads can only be that one. Its length isn't
     // always known from the start, and then it says less.
     await this.open(streams, at, streams[0]?.how === 'element' ? 0 : start.length, start.lines, net);
   }
 
   private resumed = 0;
+  private openedAt = 0;
+
+  /** Where the website's player is now. */
+  private get siteAt(): number {
+    const {at, when, speed, isMoving} = this.start!;
+    return isMoving ? at + (Date.now() - when) / 1000 * speed : at;
+  }
+
+  /** The website's player goes on, and is the one to be seen. */
+  private get site(): Site | null {
+    const {start, line, isShown, isWaiting} = this;
+    return line && start && !isShown && !isWaiting ? {at: this.siteAt, isPlaying: start.isPlaying, isMoving: start.isMoving, speed: start.speed} : null;
+  }
 
   /** Opens an address by itself, without a website around it. */
   async openAddress(url: string): Promise<void> {
     const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || url);
     this.about = {...this.about, title: name, url};
     document.title = name;
-    this.start = {when: Date.now(), at: 0, length: 0, lines: 0, isPlaying: true, isMuted: false, volume: this.settings.volume, speed: 1, isFresh: true};
+    this.start = {when: Date.now(), at: 0, length: 0, lines: 0, isPlaying: true, isMoving: false, isMuted: false, volume: this.settings.volume, speed: 1, isFresh: true};
     this.isShown = true;
     const sort = /\.m3u8(\?|$)/i.test(url) ? 'hls' : /\.mpd(\?|$)/i.test(url) ? 'dash' : 'unknown';
     await this.open([{url, sort, frame: 0, at: Date.now(), how: 'element'}], 0, 0, 0, null);
@@ -169,7 +193,7 @@ export class Player {
   private async open(streams: Seen[], at: number, length: number, lines: number, net: MessagePort | null): Promise<void> {
     const speed = await this.speed;
     this.film.open({
-      streams: streams.map(({url, sort, headers, seed, how}) => ({url, sort: sort as Sort, headers, seed, isByScript: how === 'script'})), length, lines, at, wishes: this.wishes(), speed,
+      streams: streams.map(({url, sort, headers, seed, how}) => ({url, sort: sort as Sort, headers, seed, isByScript: how === 'script'})), site: this.site, length, lines, at, wishes: this.wishes(), speed,
       screen: Math.round(Math.min(screen.width, screen.height) * devicePixelRatio), isPhone: /Android|Mobile/.test(navigator.userAgent),
     }, net);
   }
@@ -185,38 +209,107 @@ export class Player {
     this.movie = movie;
     for (const t of movie.text) this.words.push({id: t.id, name: nameOf(t), lang: t.about.lang || '', cues: [], isStreamed: true, isForced: t.about.isForced});
     this.tell('movie');
-    const {video, start, settings} = this;
-    video.playbackRate = video.defaultPlaybackRate = start && start.speed !== 1 ? start.speed : settings.speed;
+    const {video, settings} = this;
+    const setSpeed = () => {
+      const {speed = 1} = this.start || {};
+      video.playbackRate = video.defaultPlaybackRate = speed !== 1 ? speed : settings.speed;
+    };
+    setSpeed();
     video.volume = settings.volume;
     if (settings.captions) this.showLiked();
     // A movie that is started over the website's one is silent until it takes its place.
-    video.muted = !this.isShown || !!start?.isMuted;
-    const has = () => new Promise<void>((resolve) => {
-      if (video.readyState >= 2) return resolve();
-      video.addEventListener('loadeddata', () => resolve(), {once: true});
-    });
-    await has();
-    // The website may have gone on to something else meanwhile.
+    video.muted = !this.isShown || !!this.start?.isMuted;
+    // The website may go on to something else meanwhile.
     const isOver = () => this.movie !== movie;
-    if (start?.isPlaying) {
-      if (!movie.isLive && !this.isShown) {
-        /** How far ahead of the website it is, in seconds. */
-        const lead = () => (video.currentTime - start.at) / start.speed - (Date.now() - start.when) / 1000;
-        if (lead() < -0.3) {
-          video.currentTime = Math.min(video.currentTime - lead() * start.speed + 0.3, movie.duration - 0.1);
-          await new Promise((r) => video.addEventListener('seeked', r, {once: true}));
-        }
-        // It starts as soon as the website is there too. Nobody will notice the change.
-        await new Promise((r) => setTimeout(r, Math.min(1000, lead() * 1000)));
-      }
-      if (isOver()) return;
-      await video.play().catch(() => {});
-    }
-    if (video.readyState < 3) await new Promise<void>((resolve) => video.addEventListener('canplay', () => resolve(), {once: true}));
+    // Its own player goes on until there is enough where it is.
+    if (this.site && !movie.isLive && !this.film.isPlain) await new Promise<void>((r) => this.relieve = r);
+    else if (video.readyState < 2) await this.hears('loadeddata');
     if (isOver()) return;
+    setSpeed();
+    if (!movie.isLive && !this.isShown && this.start) await this.join(movie);
+    if (isOver()) return;
+    if (this.start?.isPlaying) await video.play().catch(() => {});
+    if (video.readyState < 3) await this.hears('canplay');
+    if (isOver()) return;
+    this.isTelling = false;
+    this.tell('state');
     this.line?.postMessage({is: 'ready', length: movie.duration} satisfies FromPlayer);
     this.setSession();
+  }
+
+  /** Waits until the browser says one of these things, or for so many milliseconds. */
+  private hears(names: string, most = Infinity): Promise<void> {
+    const {video} = this;
+    return new Promise((resolve) => {
+      const stop = new AbortController();
+      const end = () => {
+        stop.abort();
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = most < Infinity ? setTimeout(end, most) : 0;
+      for (const name of names.split(' ')) video.addEventListener(name, end, {signal: stop.signal});
+    });
+  }
+
+  /** Goes to where the website is, waits for a picture there, and until the website is there too. */
+  private async join(movie: Opened): Promise<void> {
+    const {video} = this;
+    /** How far ahead of the website it is, in seconds. */
+    const lead = () => (video.currentTime - this.siteAt) / this.start!.speed;
+    const isRight = () => this.start!.isMoving ? lead() > -0.1 && lead() < 1.2 : Math.abs(lead()) < 0.05;
+    while (this.movie === movie && !(isRight() && video.readyState >= 2 && !video.seeking)) {
+      const {isMoving, speed} = this.start!;
+      if (!isRight()) this.film.goTo(Math.min(this.siteAt + (isMoving ? 0.3 * speed : 0), movie.duration - 0.1));
+      await this.hears('seeked loadedmetadata loadeddata', 1500);
+      // At the very end there is nowhere else to go.
+      if (this.siteAt > movie.duration - 0.5) break;
+    }
+    // It starts as soon as the website is there too. Nobody will notice the change.
+    if (this.start!.isMoving) await new Promise((r) => setTimeout(r, Math.max(0, Math.min(1000, lead() * 1000))));
+  }
+
+  private lastComing = {at: 0, got: 0, wait: Infinity};
+  /**
+   * The website's player goes on for good if nothing is heard for a while. So it has to know
+   * that something is coming, and whoever watches it, what they are waiting for.
+   */
+  private sayComing(): void {
+    const {status, line, lastComing: last} = this;
+    if (!line || !status || this.isShown || !this.relieve) return;
+    const {got, wait} = status;
+    const now = performance.now();
+    // Something has arrived, or it is all there and the website is getting closer to it.
+    if (now - last.at < 900 || (got === last.got && !(wait < last.wait - 0.3))) return;
+    this.lastComing = {at: now, got, wait};
+    this.isTelling ||= now - this.openedAt > SILENT && wait > 3 && !this.isHushed;
+    line.postMessage({is: 'coming', isTelling: this.isTelling} satisfies FromPlayer);
     this.tell('state');
+  }
+
+  /** Nobody wants to know for how long it takes. */
+  private isHushed = false;
+  stopTelling(): void {
+    this.isHushed = true;
+    this.isTelling = false;
+    this.line?.postMessage({is: 'coming', isTelling: false} satisfies FromPlayer);
+    this.tell('state');
+  }
+
+  private stoodSince = 0;
+  private lastExplained = -Infinity;
+  /** It stands still because the line is too slow for what was picked. That can be helped. */
+  private explain(): void {
+    const {status, video} = this;
+    const now = performance.now();
+    if (!this.isShown || !status || video.paused || video.ended || video.readyState > 2 || !isTooMuch(status)) {
+      this.stoodSince = 0;
+      return;
+    }
+    this.stoodSince ||= now;
+    if (now - this.stoodSince < 1500 || now - this.lastExplained < 60_000) return;
+    this.lastExplained = now;
+    this.hint(saySlow(this), 'quality', {name: 'Use Automatic', run: () => this.chooseQuality(null)});
   }
 
   /** The page has made room. */
@@ -224,6 +317,7 @@ export class Player {
     const {video, movie, settings, start} = this;
     this.isShown = true;
     this.isWaiting = false;
+    this.relieve = null;
     if (movie && !movie.isLive && !this.resumed && Math.abs(video.currentTime - at) > 0.4) video.currentTime = at;
     video.muted = !!start?.isMuted || settings.muted;
     if (isPlaying) {
@@ -247,6 +341,12 @@ export class Player {
   private hear(m: ToPlayer): void {
     switch (m.is) {
       case 'show': this.show(m.at, m.isPlaying); break;
+      case 'site':
+        if (this.isShown) break;
+        // It may have to begin where it was left the last time, wherever the website is.
+        this.start = this.resumed ? {...m.video, at: this.resumed, isMoving: false} : m.video;
+        if (this.site) this.film.follow(this.site);
+        break;
       case 'more': this.film.add(m.streams.map((s) => ({...s, sort: s.sort as Sort}))); break;
       case 'wait':
         void this.keep(true);

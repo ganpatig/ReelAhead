@@ -12,9 +12,13 @@ import {Stage} from './stage.ts';
 
 /** An advert is hardly ever longer, and what people want to see is hardly ever shorter. */
 const LONGEST_ADVERT = 130;
-/** The website's own player goes on for good if ours has no picture by then. */
+/** The website's own player goes on for good if nothing has been heard of ours for this long. */
 const PATIENCE = 25_000;
+/** It may take longer on a slow line, but not forever. */
+const LONGEST = 600_000;
 const YOUTUBE = /(^|\.)youtube(-nocookie)?\.com$/;
+/** Which video a page of YouTube is about, if its address says so. It is the first thing to change. */
+const filmHere = (): string => YOUTUBE.test(location.hostname) && new URLSearchParams(location.search).get('v') || '';
 const EVENTS = ['loadstart', 'loadedmetadata', 'durationchange', 'playing', 'play', 'pause', 'seeking', 'emptied', 'encrypted', 'volumechange'] as const;
 
 const ask = async (m: ToBackground): Promise<unknown> => {
@@ -54,6 +58,7 @@ interface Player {
   stage: Stage;
   /** What it was given to play. */
   streams: Seen[];
+  film: string;
   line: MessagePort;
   key: string;
   /** Where it was when it last said so, and when that was. */
@@ -75,8 +80,11 @@ interface Player {
   renewed: number;
   nudged: number;
   nudges: number;
-  /** How long it may take until it has a picture. */
+  /** How long it may take until something is heard of it, and since when it is on its way. */
   patience: number;
+  begun: number;
+  /** Tells it what the website's player does meanwhile. */
+  follow: number;
   close(): void;
   say(m: ToPlayer): void;
 }
@@ -203,6 +211,7 @@ class Visit {
     }
     if (e.type === 'emptied' || e.type === 'loadstart') {
       if (e.type === 'emptied') {
+        if (eye.state === 'shown' && player?.film && player.film === filmHere()) return this.stand(eye, player);
         // Something else is going to be played.
         eye.since = Date.now();
         eye.looks = 0;
@@ -226,6 +235,22 @@ class Visit {
   };
 
   /**
+   * YouTube's player sometimes begins anew by itself, out of sight. Ours goes on, as it is still
+   * the same film. If it was for another one after all, that is known a moment later.
+   */
+  private stand(eye: Eye, player: Player): void {
+    player.quiet = Date.now() + 10_000;
+    const look = (times: number): void => {
+      if (eye.player !== player || eye.state !== 'shown') return;
+      if (player.film === filmHere()) return void (times && setTimeout(look, 250, times - 1));
+      this.drop(eye, 'free');
+      eye.video.play().catch(() => {});
+      this.check(eye);
+    };
+    look(12);
+  }
+
+  /**
    * The website goes on to the next episode. The player stays, or it would leave the full
    * screen each time. If nothing comes that it can play, it goes after all.
    */
@@ -233,13 +258,25 @@ class Visit {
     eye.state = 'between';
     player.isFinishing = false;
     player.say({is: 'wait'});
+    this.await(eye, player, 'free');
+  }
+
+  /** Waits for a player, but not forever. */
+  private await(eye: Eye, player: Player, otherwise: Eye['state']): void {
     clearTimeout(player.patience);
-    player.patience = setTimeout(() => eye.state !== 'shown' && this.drop(eye, 'free'), PATIENCE);
+    player.patience = setTimeout(() => eye.player === player && eye.state !== 'shown' && this.drop(eye, otherwise), PATIENCE);
+  }
+
+  /** Until ours is shown, it has to know where the website's one is. */
+  private follow(eye: Eye, player: Player): void {
+    clearInterval(player.follow);
+    player.begun = Date.now();
+    player.follow = setInterval(() => player.say({is: 'site', video: this.stateOf(eye)}), 200);
   }
 
   /** Stops the website's own player without taking that for a wish of the user's. */
   private hush({video, player}: Eye): void {
-    if (player) player.quiet = Date.now() + 250;
+    if (player) player.quiet = Math.max(player.quiet, Date.now() + 250);
     video.pause();
   }
 
@@ -366,6 +403,8 @@ class Visit {
     const known = await this.askYoutube(eye, player.renewed);
     player.renewed = now;
     if (known) return known.seed;
+    // As long as it is the one to be seen, it isn't touched.
+    if (eye.state !== 'shown') return null;
     // Only now and then, as it loads a little of the video for that.
     if (now - player.nudged > 600_000) player.nudges = 0;
     if (player.nudges++ > 5) return null;
@@ -394,18 +433,20 @@ class Visit {
       if (!await isAllowed) return this.drop(eye, 'refused');
       if (eye.state !== 'opening' || this.isGone) return;
       // It is still there from the video before.
-      Object.assign(old, {streams, at: video.currentTime, renewed: Date.now(), nudges: 0});
+      Object.assign(old, {streams, film: filmHere(), at: video.currentTime, renewed: Date.now(), nudges: 0});
       old.line.postMessage({is: 'next', about: about(), streams, video: this.stateOf(eye)} satisfies ToPlayer, [this.serve(eye, () => old)]);
       tellMore(old);
+      this.follow(eye, old);
       return;
     }
     const line = new MessageChannel();
     const stage = new Stage(video, () => this.lost(eye));
     const player: Player = {
-      stage, streams, line: line.port1, key, at: video.currentTime, when: Date.now(), speed: 1, isPlaying: false, isFull: false, isAway: false, quiet: 0, patience: setTimeout(() => this.drop(eye, 'refused'), PATIENCE), isFinishing: false, place: 'home', keys: new Set(), renewed: Date.now(), nudged: 0, nudges: 0,
+      stage, streams, film: filmHere(), line: line.port1, key, at: video.currentTime, when: Date.now(), speed: 1, isPlaying: false, isFull: false, isAway: false, quiet: 0, patience: 0, begun: 0, follow: 0, isFinishing: false, place: 'home', keys: new Set(), renewed: Date.now(), nudged: 0, nudges: 0,
       say: (m) => line.port1.postMessage(m),
       close: () => {
         clearTimeout(player.patience);
+        clearInterval(player.follow);
         line.port1.postMessage({is: 'leave'} satisfies ToPlayer);
         stage.remove();
         // Its last words may still be on the way.
@@ -414,6 +455,7 @@ class Visit {
       },
     };
     eye.player = player;
+    this.await(eye, player, 'refused');
     line.port1.onmessage = ({data}: MessageEvent<FromPlayer>) => this.answer(eye, player, data);
     // Its page is gone although nobody has closed it: the extension was updated, for example.
     line.port1.addEventListener('close', () => eye.player === player && this.lost(eye));
@@ -428,6 +470,7 @@ class Visit {
       const first: ToPlayer = {is: 'begin', key, about: about(), streams, video: this.stateOf(eye)};
       stage.frame.contentWindow!.postMessage(first, origin, [line.port2, this.serve(eye, () => player)]);
       tellMore(player);
+      this.follow(eye, player);
     });
     stage.put(api.runtime.getURL('player/index.html'));
   }
@@ -451,7 +494,7 @@ class Visit {
     const {videoWidth: w, videoHeight: h} = v;
     return {
       when: Date.now(), at: v.currentTime, length: v.duration || 0, lines: w && h ? Math.round(Math.max(Math.min(w, h), Math.max(w, h) * 9 / 16)) : 0,
-      isPlaying: !v.paused && !v.ended, isMuted: v.muted, volume: v.volume, speed: v.playbackRate || 1, isFresh: v.paused && v.currentTime < 0.5 && v.played.length === 0,
+      isPlaying: !v.paused && !v.ended, isMoving: !v.paused && !v.ended && !v.seeking && v.readyState > 2, isMuted: v.muted, volume: v.volume, speed: v.playbackRate || 1, isFresh: v.paused && v.currentTime < 0.5 && v.played.length === 0,
     };
   }
 
@@ -463,6 +506,7 @@ class Visit {
         // The website couldn't load it and so couldn't say how long it is. Now it is known.
         if (player.streams[0].sort !== 'youtube' && this.isAdvert(m.length, player.streams)) return this.drop(eye, 'refused');
         clearTimeout(player.patience);
+        clearInterval(player.follow);
         eye.state = 'shown';
         const isPlaying = !video.paused && !video.ended;
         Object.assign(player, {at: video.currentTime, when: Date.now(), speed: video.playbackRate});
@@ -472,6 +516,11 @@ class Visit {
         player.stage.show();
         break;
       }
+      case 'coming':
+        if (eye.state === 'shown') break;
+        if (Date.now() - player.begun < LONGEST) this.await(eye, player, 'refused');
+        player.stage.tell(m.isTelling);
+        break;
       case 'failed':
         console.info(`ReelAhead leaves this video to the website: ${m.why}`);
         if (m.isLocked || eye.state === 'shown') eye.tries = 0;

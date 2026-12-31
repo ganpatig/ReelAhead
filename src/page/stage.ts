@@ -12,6 +12,10 @@ function dress(e: HTMLElement, styles: Styles): void {
 
 const near = (a: number, b: number, by = 2): boolean => Math.abs(a - b) <= by;
 
+/** A note over the website's player, and how far it is from the edge. On a phone it needs more lines. */
+const NOTE = {width: 600, height: 52, narrow: 480, tall: 84};
+const EDGE = 12;
+
 const parentOf = (e: Element): HTMLElement | null => {
   const up = e.parentNode;
   return up instanceof ShadowRoot ? up.host as HTMLElement : up instanceof HTMLElement ? up : null;
@@ -92,6 +96,8 @@ export class Stage {
   private timer = 0;
   private place: Place = 'home';
   private isShown = false;
+  /** It is only a note over the website's player. */
+  private isNote = false;
   private way: 'inside' | 'anchor' | 'measured' = 'measured';
 
   constructor(private readonly video: HTMLVideoElement, private readonly onLost: () => void) {
@@ -181,10 +187,21 @@ export class Stage {
     return Math.min(top + 1, 2147483647);
   }
 
+  /** Where the frame is to be: over the website's whole player, or in a corner of it. */
+  private get want(): {left: number; top: number; width: number; height: number} {
+    const {left, top, width, height} = this.box.getBoundingClientRect();
+    if (!this.isNote) return {left, top, width, height};
+    const wide = Math.min(NOTE.width, width - 2 * EDGE);
+    return {left: left + EDGE, top: top + EDGE, width: wide, height: wide < NOTE.narrow ? NOTE.tall : NOTE.height};
+  }
+
   private fit(): void {
-    const {frame, box, name, place} = this;
+    const {frame, name, place, isNote} = this;
     if (place !== 'home') return;
-    if (this.way === 'inside') {
+    if (isNote && this.way !== 'measured') {
+      const [top, left, width] = this.way === 'inside' ? ['0px', '0px', '100%'] : [`anchor(${name} top)`, `anchor(${name} left)`, `anchor-size(${name} width)`];
+      dress(frame, {'position-anchor': name, 'inset': 'auto', 'top': `calc(${top} + ${EDGE}px)`, 'left': `calc(${left} + ${EDGE}px)`, 'width': `min(${NOTE.width}px, ${width} - ${2 * EDGE}px)`, 'height': `${this.want.height}px`});
+    } else if (this.way === 'inside') {
       dress(frame, {'inset': '0', 'width': '100%', 'height': '100%'});
     } else if (this.way === 'anchor') {
       dress(frame, {'position-anchor': name, 'inset': 'auto', 'top': `anchor(${name} top)`, 'left': `anchor(${name} left)`, 'width': `anchor-size(${name} width)`, 'height': `anchor-size(${name} height)`});
@@ -192,7 +209,7 @@ export class Stage {
       this.measure();
     }
     // A website may have its own idea of where things go. Then it is worked out by hand.
-    const [is, want] = [frame.getBoundingClientRect(), box.getBoundingClientRect()];
+    const [is, want] = [frame.getBoundingClientRect(), this.want];
     if (this.way !== 'measured' && want.width > 0 && !(near(is.left, want.left, 8) && near(is.top, want.top, 8) && near(is.width, want.width, 16) && near(is.height, want.height, 16))) {
       this.way = 'measured';
       this.timer = setInterval(() => this.fit(), 400);
@@ -201,21 +218,31 @@ export class Stage {
   }
 
   private measure(): void {
-    const {frame, box} = this;
-    const want = box.getBoundingClientRect();
+    const {frame, box, want} = this;
     if (!want.width || !want.height) return;
     const old = frame.getBoundingClientRect();
     if (near(old.left, want.left, 0.5) && near(old.top, want.top, 0.5) && near(old.width, want.width, 0.5) && near(old.height, want.height, 0.5)) return;
     // Everything may be scaled from outside.
-    const scale = box.offsetWidth ? want.width / box.offsetWidth : 1;
+    const scale = box.offsetWidth ? box.getBoundingClientRect().width / box.offsetWidth : 1;
     dress(frame, {'inset': 'auto', 'left': '0px', 'top': '0px', 'width': `${want.width / scale}px`, 'height': `${want.height / scale}px`});
     const is = frame.getBoundingClientRect();
     dress(frame, {'left': `${(want.left - is.left) / scale}px`, 'top': `${(want.top - is.top) / scale}px`});
   }
 
   show(): void {
+    const wasNote = this.isNote;
     this.isShown = true;
-    dress(this.frame, {'opacity': '1', 'pointer-events': 'auto'});
+    this.isNote = false;
+    if (wasNote) this.fit();
+    dress(this.frame, {'opacity': '1', 'pointer-events': 'auto', 'border-radius': getComputedStyle(this.video).borderRadius});
+  }
+
+  /** The website's player goes on. The frame is only as large as what it has to say. */
+  tell(isNote: boolean): void {
+    if (isNote === this.isNote || this.isShown) return;
+    this.isNote = isNote;
+    this.fit();
+    dress(this.frame, isNote ? {'opacity': '1', 'pointer-events': 'auto', 'border-radius': '8px'} : {'opacity': '0', 'pointer-events': 'none'});
   }
 
   /** Over the whole window or in a corner, above everything else on the page. */

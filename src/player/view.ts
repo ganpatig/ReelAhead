@@ -4,8 +4,9 @@ import {handle} from './hands.ts';
 import {press} from './keys.ts';
 import {Lines} from './lines.ts';
 import {Menu} from './menu.ts';
-import {main, qualityName, sayFine, words} from './pages.ts';
+import {main, words} from './pages.ts';
 import type {Player} from './player.ts';
+import {qualityName, sayFine, sayWhen} from './say.ts';
 import {Strip} from './strip.ts';
 
 const LINGER = 2600;
@@ -40,6 +41,10 @@ export class View {
   private readonly note = h('div', {class: 'note', role: 'status', hidden: true});
   private readonly blink = h('div', {class: 'blink', hidden: true});
   private readonly wait = h('div', {class: 'wait', hidden: true, 'aria-label': 'Loading'}, h('i'), h('i'), h('i'), h('i'), h('i'));
+  /** Alone over the website's player, as long as that has to go on. */
+  private readonly why = h('span');
+  private readonly quicker = h('button', {type: 'button'}, 'Use Automatic');
+  private readonly banner = h('div', {class: 'banner', role: 'status', hidden: true}, h('img', {src: '../icons/logo.svg', alt: ''}), this.why, this.quicker, button('close', 'Don\'t show this', '', () => this.player.stopTelling()));
   private readonly problem = h('p', {class: 'problem', hidden: true});
   private readonly info = h('dl', {class: 'info', hidden: true});
   private readonly big: HTMLButtonElement;
@@ -65,7 +70,8 @@ export class View {
         h('span', {class: 'gap'}), this.captions, this.tune, this.pip, this.full));
     const lines = new Lines(player);
     const surface = h('div', {class: 'surface'});
-    root.append(surface, h('div', {class: 'scrim'}), lines.root, this.wait, this.blink, this.big, this.problem, this.note, this.info, this.bar, menu.root);
+    root.append(surface, h('div', {class: 'scrim'}), lines.root, this.wait, this.blink, this.big, this.problem, this.note, this.info, this.bar, menu.root, this.banner);
+    this.quicker.addEventListener('click', () => player.chooseQuality(null));
     this.volume.addEventListener('input', () => player.setVolume(this.volume.valueAsNumber));
     this.time.addEventListener('click', () => {
       this.isLeft = !this.isLeft;
@@ -178,6 +184,12 @@ export class View {
     this.big.hidden = !(video.paused && player.isShown && player.isByFinger && !player.problem);
     this.problem.hidden = !player.problem;
     this.problem.textContent = player.problem;
+    this.root.classList.toggle('telling', player.isTelling);
+    this.banner.hidden = !player.isTelling;
+    if (player.isTelling) {
+      this.why.textContent = sayWhen(player);
+      this.quicker.hidden = !!player.status?.isAuto;
+    }
     this.root.classList.toggle('paused', video.paused);
     this.root.classList.toggle('silent', !player.movie?.video.length && !!player.movie && !player.film.isPlain);
     if (video.paused && player.isShown) this.wake();

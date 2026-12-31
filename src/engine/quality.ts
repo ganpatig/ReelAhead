@@ -91,8 +91,10 @@ export class Judge {
     const most = wanted === 'best' ? Math.max(this.screen, 2160) : this.screen;
     const enough = all.findIndex((r) => linesOf(r.about) >= most * 0.98);
     let seen = enough < 0 ? all : all.slice(0, enough + 1);
-    const smooth = seen.filter((r) => this.known.get(Judge.key(r.about))?.isSmooth ?? true);
-    if (smooth.length) seen = smooth;
+    // The browser goes by what it has seen so far, and may say of a small one that it isn't
+    // smooth. If a larger one is, that one is too.
+    const smooth = seen.findLastIndex((r) => this.known.get(Judge.key(r.about))?.isSmooth ?? true);
+    if (smooth >= 0) seen = seen.slice(0, smooth + 1);
     if (wanted === 'best') return seen.at(-1);
     const budget = speed ? speed * 0.85 : 0;
     const fits = seen.filter((r) => budget ? (r.about.rate || 0) <= budget : linesOf(r.about) <= Math.max(known, 720));

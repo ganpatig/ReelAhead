@@ -25,6 +25,7 @@ self.onmessage = ({data}: MessageEvent<ToEngine>): void => {
     }
     case 'time': engine?.time(data.at, data.isPlaying, data.isWaiting, data.pace); break;
     case 'seek': engine?.seek(data.at); break;
+    case 'site': engine?.follow(data.site); break;
     case 'choose': void engine?.choose(data.kind, data.id); break;
     case 'wishes': engine?.wish(data.wishes); break;
     case 'add': void engine?.add(data.streams); break;

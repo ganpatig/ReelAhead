@@ -11,8 +11,9 @@ export interface Sink {
   /**
    * Resolves to what is there afterwards.
    * @param start when it begins, if the data itself doesn't say that
+   * @param only the stretch of time that is taken of it, if not all
    */
-  append(lane: Lane, mime: string, init: Uint8Array | null, data: Uint8Array, start: number | null): Promise<Ranges>;
+  append(lane: Lane, mime: string, init: Uint8Array | null, data: Uint8Array, start: number | null, only: Ranges[number] | null): Promise<Ranges>;
   remove(lane: Lane, from: number, to: number): Promise<Ranges>;
   /** Seconds, or Infinity for a live one. */
   duration(seconds: number): Promise<void>;
@@ -25,7 +26,7 @@ const rangesOf = (b: TimeRanges): Ranges => Array.from({length: b.length}, (_, i
 
 export class LocalSink implements Sink {
   readonly source = new MediaSource();
-  private readonly lanes = new Map<Lane, {buffer: SourceBuffer; mime: string; last: Promise<unknown>}>();
+  private readonly lanes = new Map<Lane, {buffer: SourceBuffer; mime: string; last: Promise<unknown>; isLimited?: boolean}>();
   private readonly isOpen = new Promise<void>((resolve) => this.source.addEventListener('sourceopen', () => resolve(), {once: true}));
 
   async begin(mimes: Partial<Record<Lane, string>>): Promise<void> {
@@ -66,7 +67,7 @@ export class LocalSink implements Sink {
     return done;
   }
 
-  async append(lane: Lane, mime: string, init: Uint8Array | null, data: Uint8Array, start: number | null): Promise<Ranges> {
+  async append(lane: Lane, mime: string, init: Uint8Array | null, data: Uint8Array, start: number | null, only: Ranges[number] | null): Promise<Ranges> {
     const own = this.lanes.get(lane)!;
     if (own.mime !== mime) {
       await this.step(lane, (b) => b.changeType(mime));
@@ -74,6 +75,16 @@ export class LocalSink implements Sink {
     }
     if (init?.length) await this.step(lane, (b) => b.appendBuffer(init as BufferSource));
     if (start !== null) await this.step(lane, (b) => b.timestampOffset = start);
+    if (only || own.isLimited) {
+      own.isLimited = !!only;
+      const [from, to] = only || [0, Infinity];
+      await this.step(lane, (b) => {
+        // The end always has to be behind the start.
+        b.appendWindowEnd = Infinity;
+        b.appendWindowStart = from;
+        b.appendWindowEnd = to;
+      });
+    }
     return this.step(lane, (b) => b.appendBuffer(data as BufferSource));
   }
 
@@ -136,10 +147,10 @@ export class RemoteSink implements Sink {
     return this.call('begin', [mimes]);
   }
 
-  append(lane: Lane, mime: string, init: Uint8Array | null, data: Uint8Array, start: number | null): Promise<Ranges> {
+  append(lane: Lane, mime: string, init: Uint8Array | null, data: Uint8Array, start: number | null, only: Ranges[number] | null): Promise<Ranges> {
     // What is on the shelf in memory must stay there, so it is a copy that is given away.
     const copy = data.slice();
-    return this.call('append', [lane, mime, init, copy, start], [copy.buffer]);
+    return this.call('append', [lane, mime, init, copy, start, only], [copy.buffer]);
   }
 
   remove(lane: Lane, from: number, to: number): Promise<Ranges> {

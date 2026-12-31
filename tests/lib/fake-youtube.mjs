@@ -41,8 +41,37 @@ export async function startYoutube(media, temp) {
   let hasMoved = false;
   /** The servers that the player has got something from. */
   const moved = new Set();
-  /** How long each answer takes, in milliseconds. */
-  const line = {wait: 0};
+  /**
+   * How long it takes until an answer begins, in milliseconds, and how many bytes a second all
+   * answers have to share. 0: as many as there are. What each side got is counted.
+   */
+  const line = {wait: 0, bytes: 0, ours: 0, theirs: 0};
+  let due = 0;
+  /** Everybody gets a little at a time, one after the other. */
+  const trickle = (out, isOurs) => {
+    if (!line.bytes) return new Blob(out);
+    const all = new Uint8Array(out.reduce((sum, d) => sum + d.length, 0));
+    out.reduce((at, d) => (all.set(d, at), at + d.length), 0);
+    let at = 0;
+    return new ReadableStream({
+      async pull(c) {
+        const d = all.subarray(at, at + Math.max(2048, Math.round((line.bytes || 1e9) / 60)));
+        at += d.length;
+        if (!d.length) return c.close();
+        due = Math.max(due, performance.now()) + d.length / (line.bytes || 1e9) * 1000;
+        await new Promise((r) => setTimeout(r, Math.max(0, due - performance.now())));
+        line[isOurs ? 'ours' : 'theirs'] += d.length;
+        try {
+          c.enqueue(d);
+        } catch {
+          // Nobody wants it any more.
+        }
+      },
+      cancel() {
+        at = all.length;
+      },
+    }, {highWaterMark: 0});
+  };
   const server = Deno.serve({port: 0, hostname: '127.0.0.1', key: await Deno.readTextFile(key), cert: await Deno.readTextFile(cert), onListen() {}}, async (req) => {
     const url = new URL(req.url);
     const cors = {'access-control-allow-origin': req.headers.get('origin') || '*', 'access-control-allow-credentials': 'true', 'access-control-allow-headers': '*'};
@@ -57,6 +86,7 @@ export async function startYoutube(media, temp) {
     const ids = (field) => m.filter((f) => f.id === field).map((f) => numberIn(readMessage(f.value), 1));
     const has = m.filter((f) => f.id === 3).map((f) => ({itag: numberIn(inside(readMessage(f.value), 1), 1), to: numberIn(readMessage(f.value), 3) / 1000}));
     const isProven = (one(inside(m, 19), 2)?.length || 0) > 50;
+    const notes = inside(m, 19).filter((f) => f.id === 5).map((f) => readMessage(f.value)).map((n) => `${numberIn(n, 1)}:${new TextDecoder().decode(one(n, 2))}`).filter((n) => n[0] === '7').join(' ');
     const id = url.searchParams.get('id');
     // The first one to come is sent somewhere else, as busy servers do.
     if (id === 'main' && !hasMoved && Number(url.searchParams.get('rn')) >= 100) {
@@ -80,7 +110,7 @@ export async function startYoutube(media, temp) {
       if (left > 0) {
         if (!shown) part(57, writeMessage([{id: 1, value: 5}, {id: 2, value: 4}, {id: 3, value: text(String(performance.now()))}, {id: 4, value: 1}, {id: 5, value: 2}]));
         part(35, writeMessage([{id: 4, value: Math.ceil(left)}, {id: 7, value: new Uint8Array(0)}]));
-        asked.push({id, rn: Number(url.searchParams.get('rn')), at, bits, isProven, sent: 0, isShown: !!shown, from: req.headers.get('origin'), when: performance.now()});
+        asked.push({id, rn: Number(url.searchParams.get('rn')), at, bits, isProven, notes, sent: 0, isShown: !!shown, from: req.headers.get('origin'), when: performance.now()});
         return new Response(new Blob(out), {headers: {...cors, 'content-type': 'application/vnd.yt-ump'}});
       }
     }
@@ -90,6 +120,8 @@ export async function startYoutube(media, temp) {
       const pictures = ids(17)[0] || 136;
       const sound = ids(16)[0] || 140;
       let header = 0;
+      // Picture and sound come in turns, as they are needed.
+      const turns = [];
       for (const f of formats.filter((x) => (x.about.itag === pictures && bits !== 1) || x.about.itag === sound)) {
         const send = (d, more) => {
           const h = header++;
@@ -97,19 +129,20 @@ export async function startYoutube(media, temp) {
           for (let i = 0; i < d.length; i += 100000) part(21, Uint8Array.from([h, ...d.subarray(i, i + 100000)]));
           part(22, Uint8Array.of(h));
         };
-        if (!ids(2).includes(f.about.itag)) send(f.d.subarray(0, Number(f.about.indexRange.end) + 1), [{id: 8, value: 1}]);
+        if (!ids(2).includes(f.about.itag)) turns.push({at: -1, go: () => send(f.d.subarray(0, Number(f.about.indexRange.end) + 1), [{id: 8, value: 1}])});
         const start = Math.max(at, has.find((x) => x.itag === f.about.itag)?.to || 0);
         f.rows.forEach((r, i) => {
           if (r.end <= start + 0.001 || r.start > start + 15 || r.start >= length || (!isProven && r.start >= 60)) return;
           sent++;
-          send(f.d.subarray(r.from, r.to), [{id: 9, value: i + 1}, {id: 11, value: Math.round(r.start * 1000)}, {id: 12, value: Math.round((r.end - r.start) * 1000)}]);
+          turns.push({at: r.start, go: () => send(f.d.subarray(r.from, r.to), [{id: 9, value: i + 1}, {id: 11, value: Math.round(r.start * 1000)}, {id: 12, value: Math.round((r.end - r.start) * 1000)}])});
         });
       }
+      turns.sort((a, b) => a.at - b.at).forEach((t) => t.go());
     }
     part(35, writeMessage([{id: 1, value: 15000}, {id: 4, value: sent ? 0 : 500}]));
-    asked.push({id, rn: Number(url.searchParams.get('rn')), at, bits, isProven, sent, from: req.headers.get('origin'), when: performance.now()});
+    asked.push({id, rn: Number(url.searchParams.get('rn')), at, bits, isProven, notes, sent, from: req.headers.get('origin'), when: performance.now()});
     if (line.wait) await new Promise((r) => setTimeout(r, line.wait));
-    return new Response(new Blob(out), {headers: {...cors, 'content-type': 'application/vnd.yt-ump'}});
+    return new Response(trickle(out, Number(url.searchParams.get('rn')) >= 100), {headers: {...cors, 'content-type': 'application/vnd.yt-ump'}});
   });
   const {port} = server.addr;
   return {asked, films, moved, line, stop: () => server.shutdown(), args: [`--host-resolver-rules=MAP www.youtube.com:443 127.0.0.1:${port}, MAP *.googlevideo.com:443 127.0.0.1:${port}`, '--ignore-certificate-errors']};

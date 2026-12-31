@@ -134,8 +134,11 @@ export abstract class Reel {
   /** What the browser is to be given for a piece that is here. */
   abstract take(piece: Piece, lane: Lane): (Ready & {mime: string}) | null;
 
-  /** Gets a part in a way of its own. */
-  bring?(piece: Piece, part: Part, signal: AbortSignal): Promise<Uint8Array>;
+  /**
+   * Gets a part in a way of its own.
+   * @param onSome told how much of it has come, and how much it is going to be
+   */
+  bring?(piece: Piece, part: Part, signal: AbortSignal, onSome: (got: number, size: number) => void): Promise<Uint8Array>;
 
   /** It is about to be fetched, or it won't be after all. */
   asked?(piece: Piece): void;

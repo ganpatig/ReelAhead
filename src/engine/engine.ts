@@ -13,7 +13,7 @@ import {TextReel} from './sources/hls.ts';
 import {learn, plays} from './support.ts';
 import {openMovie} from './sources/open.ts';
 import {openYoutube} from './sources/youtube.ts';
-import type {FromEngine, Status, Stream, Task, Wishes} from './talk.ts';
+import type {FromEngine, Site, Status, Stream, Task, Wishes} from './talk.ts';
 
 const MB = 1048576;
 /** Subtitles are small: this many seconds of them are enough. */
@@ -106,9 +106,20 @@ export class Engine {
   text: Reel | null = null;
   /** Everything is needed, whatever the limit says. */
   isSaving = false;
+  /** The website's own player, as long as that is the one to be seen. */
+  private site: Site | null;
+  /** When it last said where it is. */
+  private siteSeen = performance.now();
+  /** Seconds until it can be relieved, as far as that can be said. */
+  private wait = Infinity;
+  private lastPlan = 0;
+  private lastStart = -Infinity;
+  /** Things take longer than they should. After each plan that has failed, more is allowed for that. */
+  private caution = 1.2;
 
   constructor(private readonly task: Task, page: MessagePort | null, private readonly sink: Sink, private readonly tell: (m: FromEngine, give?: Transferable[]) => void) {
     this.wishes = task.wishes;
+    this.site = task.site;
     const headers = new Map<string, Record<string, string>>();
     for (const s of task.streams) if (s.headers) headers.set(new URL(s.url).origin, s.headers);
     this.net = new Net(page, headers, task.speed);
@@ -224,10 +235,14 @@ export class Engine {
     if (movie.video.length && !this.video) throw new Unknown('This browser can\'t play any of its qualities');
     this.finest = this.judge.choose(movie.video, 'auto', Infinity) || null;
     this.audio = this.pickSound();
+    if (movie.isLive) this.site = null;
+    // If the line was slow the last time, it won't have become fast all of a sudden.
+    const at = task.at + (this.site && !movie.isOneWay ? this.headStart(this.video) : 0);
+    for (const r of [this.video, this.audio]) if (r) r.startAt = at;
     await Promise.all([this.video?.open(), this.audio?.open()]);
     const window = movie.window?.();
     if (window) this.at = window.to;
-    else this.at = Math.max(0, Math.min(task.at, movie.duration - 0.2));
+    else this.at = Math.max(0, Math.min(at, movie.duration - 0.2));
     const list = (reels: Reel[]) => reels.map((r) => ({id: r.id, about: r.about}));
     const sound = this.sounds();
     this.feeder = new Feeder(this.sink, {
@@ -345,7 +360,7 @@ export class Engine {
     let passed = 0;
     for (const next of this.wanted()) {
       isAll = false;
-      if (this.jobs.size >= all) break;
+      if (this.jobs.size >= all || (next.reel === this.audio && next.piece.start > this.soundUntil(each < all))) break;
       let own = 0;
       for (const j of this.jobs.values()) if (j.reel === next.reel) own++;
       if (own >= each) {
@@ -363,10 +378,23 @@ export class Engine {
     else this.doneWith = this.isEverythingHere() ? this.choice : '';
   }
 
+  /**
+   * How far the sound may go. What comes later would take the line away from the picture that
+   * is just coming, or from its list.
+   */
+  private soundUntil(isSlow: boolean): number {
+    const {video} = this;
+    if (!video || this.isSaving) return Infinity;
+    if (!video.isOpen) return this.at;
+    let until = 0;
+    if (isSlow) for (const j of this.jobs.values()) if (j.reel === video) until = Math.max(until, j.piece.end - 0.3);
+    return until || Infinity;
+  }
+
   private isEverythingHere(): boolean {
     const {video, audio} = this;
     const isThere = this.pictures(video ? gradeOf(video) : 0);
-    return [video, audio].every((r) => !r || r.pieces.every((p) => r.isHere(p) || (r === video && isThere(p))));
+    return [video, audio].every((r) => !r || (r.isOpen && r.pieces.every((p) => r.isHere(p) || (r === video && isThere(p)))));
   }
 
   /** What to go through, one stretch after the other. */
@@ -505,9 +533,25 @@ export class Engine {
 
   private weigh(reel: Reel, piece: Piece, part: Part): number {
     if (part.to !== undefined) return part.to - (part.from || 0);
+    return (this.rateOf(reel) || 3e6) / 8 * (piece.end - piece.start);
+  }
+
+  /** Bits that a second has: as they were loaded, or as the list says. 0 if nobody knows. */
+  private rateOf(reel: Reel): number {
     const known = this.weighed.get(reel);
-    const rate = known && known.seconds > 4 ? known.bytes / known.seconds : (reel.about.rate || 3e6) / 8;
-    return rate * (piece.end - piece.start);
+    return known && known.seconds > 4 ? known.bytes * 8 / known.seconds : reel.about.rate || 0;
+  }
+
+  /** What is left of the line for the picture. */
+  private forPicture(speed: number): number {
+    return Math.max(1, speed - (this.audio?.about.rate || 0));
+  }
+
+  /** Bits that a second of the film needs. */
+  private get needs(): number {
+    const {video, audio, pace} = this;
+    const [picture, sound] = [video, audio].map((r) => r ? this.rateOf(r) : 0);
+    return (video && !picture ? 0 : picture + sound) * pace;
   }
 
   /** Makes sure that there is room, by letting go of what is needed least. */
@@ -560,7 +604,7 @@ export class Engine {
     reel.asked?.(piece);
     let isIn = false;
     try {
-      const data = reel.bring ? await reel.bring(piece, part, job.stop.signal) : (await this.net.get({
+      const data = reel.bring ? await reel.bring(piece, part, job.stop.signal, (got, size) => Object.assign(job, {got, size: size || job.size})) : (await this.net.get({
         url: part.url, from: part.from, to: part.to, signal: job.stop.signal, isUrgent: isNeeded && piece.start < this.at + 10,
         onData: (all) => job.got = all.length,
       })).data;
@@ -591,6 +635,7 @@ export class Engine {
   private arrived(): void {
     if (!this.isWired) this.wire(null);
     this.feeder?.poke();
+    this.meet();
     this.consider();
     this.report();
   }
@@ -678,6 +723,188 @@ export class Engine {
     else if (++this.badInRow > 6) this.fail(error);
   }
 
+  // Taking over from the website's player.
+
+  /** Where the website's player is, and whether it gets on. */
+  follow(site: Site): void {
+    const {site: old} = this;
+    if (!old) return;
+    const now = performance.now();
+    const went = site.at - old.at;
+    const isElsewhere = went < -0.1 || went > (now - this.siteSeen) / 1000 * site.speed + 1;
+    this.siteSeen = now;
+    this.site = site;
+    if (isElsewhere && this.movie) this.aim(site.at);
+    this.meet();
+  }
+
+  /**
+   * How fast the website's player is going to get on. If it has to wait, nobody knows for how
+   * long. It is safer to expect too much of it.
+   */
+  private get drift(): number {
+    const {isPlaying, isMoving, speed} = this.site!;
+    return !isPlaying ? 0 : isMoving ? speed : speed / 2;
+  }
+
+  /**
+   * Relieves the website's player as soon as there is enough where that is. On a slow line that
+   * would never be if everything were loaded from where it has just been: by the time a piece is
+   * here, it has gone past that. Then what is loaded first lies so far ahead that it is here
+   * when the website gets there.
+   */
+  private meet(): void {
+    const {site, movie, video, net: {flow}} = this;
+    if (!site || !movie || !this.feeder) return;
+    // A place that it is just about to reach will do.
+    const place = site.isMoving && this.at > site.at && this.at < site.at + 1 ? this.at : site.at;
+    if (!this.until(place)) {
+      this.site = null;
+      return this.tell({is: 'met'});
+    }
+    const now = performance.now();
+    if (movie.isOneWay || !flow.isSure || now - this.lastPlan < 500) return;
+    this.lastPlan = now;
+    this.wait = Math.max(this.until(this.at), this.at > site.at ? (this.at - site.at) / this.drift : 0);
+    if (!this.isPicked && video && now - this.lastStart > 3000) {
+      const lower = this.judge.choose(movie.video, 'auto', this.forPicture(flow.speed));
+      // It was chosen by how fast the line was the last time.
+      if (lower && gradeOf(lower) < gradeOf(video) && this.headStart(lower) * 1.5 + 1 < this.wait) return void this.startOver(lower);
+    }
+    const best = this.meeting();
+    if (best.wait * 1.6 + 1 > this.wait && site.at < this.at + IDLE_AHEAD - 6) return;
+    // It was gone past before it was here.
+    if (site.at > this.at) this.caution = Math.min(3, this.caution * 1.3);
+    this.aim(best.at);
+  }
+
+  /** Loads from another place on, where it is going to meet the website. */
+  private aim(at: number): void {
+    this.lastPlan = performance.now() + 1000;
+    this.tell({is: 'aim', at});
+  }
+
+  /**
+   * What has to be there before it takes over, in seconds. So much that what comes next is in
+   * time, or if the line is too slow for that anyway, a little.
+   * @param takes how long a piece takes
+   * @param rest how long it takes until the next one is here
+   */
+  private enoughAt(takes: number, length: number, rest: number): number {
+    return takes <= SLOW ? 0.3 : takes * 0.6 > length ? 3.5 : Math.min(8, rest);
+  }
+
+  /** How far the website gets until there is enough in a quality that nothing is known of yet. */
+  private headStart(video: Reel | null): number {
+    const {audio, net: {flow: {speed}, delay}} = this;
+    if (!speed) return 0;
+    const load = ((video?.about.rate || 0) + (audio?.about.rate || 0)) / speed;
+    // Pieces are about five seconds long, and it hardly ever begins right with one.
+    const takes = delay + load * (this.enoughAt(load * 5, 5, load * 5) + 2.5) * this.caution;
+    // On a fast line it is hardly worth it.
+    return takes > 1.5 ? takes * this.drift : 0;
+  }
+
+  /** Where the website can be met the soonest, and in how many seconds. */
+  private meeting(): {at: number; wait: number} {
+    const {drift} = this;
+    const {at} = this.site!;
+    const main = (this.video || this.audio)!;
+    const next = main.indexAt(at) + 1;
+    const here = {at, wait: this.until(at)};
+    for (const {start} of next ? main.pieces.slice(next, next + 100) : []) {
+      const wait = (start - at) / drift;
+      if (wait >= here.wait) break;
+      // Before the website gets there, not only just in time.
+      if (this.until(start, true) <= wait) return {at: start, wait};
+    }
+    return here;
+  }
+
+  /**
+   * In how many seconds there is enough from this place on, wherever the website is by then.
+   * @param isPlan it isn't under way yet. Then something is allowed for what may go wrong.
+   */
+  private until(from: number, isPlan = false): number {
+    const {video, audio, drift, net: {flow, delay}} = this;
+    const caution = isPlan ? this.caution : 1;
+    const {at} = this.site!;
+    const main = (video || audio)!;
+    const sound = video && audio;
+    if (!main.isOpen || (sound && !sound.isOpen)) return Infinity;
+    const isThere = this.pictures(this.enough);
+    let isAsked = true;
+    const missing = (reel: Reel, piece: Piece): number => {
+      if (reel.isHere(piece) || (reel === video && isThere(piece))) return 0;
+      return piece.parts.reduce((sum, part) => {
+        const job = this.jobs.get(part);
+        if (part.state === State.Here || part.state === State.Hole) return sum;
+        isAsked &&= !!job;
+        // It isn't there yet, however little is missing.
+        return sum + (job ? Math.max(1, job.size - job.got) : this.weigh(reel, piece, part) * caution);
+      }, 0);
+    };
+    const {pieces} = main;
+    let i = main.indexAt(from);
+    // Nothing comes after it.
+    if (i < 0) return 0;
+    let j = sound ? sound.indexAt(from) : -1;
+    /** How long a piece takes that isn't here yet, with the sound for it. */
+    const next = (n: number): number => {
+      let bytes = missing(main, pieces[n]);
+      for (; sound && j >= 0 && j < sound.pieces.length && sound.pieces[j].start < pieces[n].end - 0.3; j++) bytes += missing(sound, sound.pieces[j]);
+      return bytes ? bytes * 8 / flow.speed : 0;
+    };
+    const weight = pieces[i].parts.reduce((sum, p) => sum + this.weigh(main, pieces[i], p), 0);
+    const takes = flow.speed ? weight * 8 / flow.speed : 0;
+    let after = 0;
+    let now = next(i);
+    for (const last = Math.min(pieces.length - 1, i + 30); i <= last; i++) {
+      const {start, end} = pieces[i];
+      after += now;
+      const isAllAsked = isAsked;
+      if (i === pieces.length - 1) return after;
+      now = next(i + 1);
+      const wait = after && !isAllAsked ? after + delay : after;
+      // The website's player stops loading once it is relieved. That leaves more for this one.
+      const enough = this.enoughAt(takes, end - start, isPlan ? now + 0.3 : now * 0.8 + 0.2);
+      if (end - Math.max(from, at + wait * drift) >= enough) return wait;
+    }
+    return Infinity;
+  }
+
+  /** Nobody has seen anything yet, so it just begins anew in another quality. */
+  private async startOver(next: Reel): Promise<void> {
+    const {video: old, site, movie} = this;
+    const at = Math.min(site!.at + this.headStart(next), movie!.duration - 0.2);
+    this.next = this.video = next;
+    this.lastStart = this.lastChange = performance.now();
+    this.videoFrom = 0;
+    next.startAt = at;
+    for (const j of this.jobs.values()) if (j.reel === old) j.stop.abort();
+    this.aim(at);
+    try {
+      await next.open();
+    } catch (e) {
+      console.info('ReelAhead: that quality is not to be had:', (e as Error).message);
+      if (this.video === next) this.video = old;
+    }
+    if (this.stop.signal.aborted) return;
+    await this.fitSound();
+    if (this.isWired) this.wire(null);
+    this.pump();
+    this.report();
+  }
+
+  /** Each quality can have a sound of its own. The same language goes on. */
+  private async fitSound(): Promise<void> {
+    const {movie, audio} = this;
+    if (!movie?.soundFor || !audio) return;
+    const list = this.sounds();
+    if (!list.includes(audio)) this.audio = list.length ? this.bestSound(list, audio.about.lang) : null;
+    await this.audio?.open().catch(() => {});
+  }
+
   // Which quality.
 
   /** For how many seconds it could go on without the connection. */
@@ -712,7 +939,7 @@ export class Engine {
 
   private consider(): void {
     const {video, movie} = this;
-    if (!movie || !video || this.isPicked || this.isSaving || movie.video.length < 2) return;
+    if (!movie || !video || this.site || this.isPicked || this.isSaving || movie.video.length < 2) return;
     if (this.isImproving) {
       // As long as something is there to be shown, there is all the time in the world.
       if (this.isSafeFor(15)) return;
@@ -724,7 +951,7 @@ export class Engine {
     const speed = this.net.meter.speed / this.pace;
     if (!speed) return;
     const ahead = this.ahead();
-    const wanted = this.judge.choose(movie.video, 'auto', speed / this.honesty * (ahead > 45 ? 1.15 : 1));
+    const wanted = this.judge.choose(movie.video, 'auto', this.forPicture(speed) / this.honesty * (ahead > 45 ? 1.15 : 1));
     if (!wanted || wanted === video) return;
     const isBetter = gradeOf(wanted) > gradeOf(video);
     if (isBetter ? ahead < 6 && !this.isEverythingHere() : ahead > 15) return;
@@ -840,13 +1067,7 @@ export class Engine {
     this.videoFrom = Math.max(from, this.at + 0.5);
     // What the old one still loads is only useful if it is needed very soon.
     for (const j of this.jobs.values()) if (j.reel === old && (j.piece.start > this.at + 4 || j.piece.end < this.at)) j.stop.abort();
-    const {movie} = this;
-    if (movie?.soundFor && this.audio) {
-      // Each quality can have a sound of its own. The same language goes on.
-      const list = this.sounds();
-      if (!list.includes(this.audio)) this.audio = list.length ? this.bestSound(list, this.audio.about.lang) : null;
-      await this.audio?.open().catch(() => {});
-    }
+    await this.fitSound();
     if (this.isWired) this.wire(isCut ? this.videoFrom : null, isNow);
     this.feeder?.poke();
     this.pump();
@@ -859,7 +1080,9 @@ export class Engine {
     if (kind === 'video') {
       if (id === null) {
         this.wishes = {...this.wishes, quality: 'auto'};
-        this.lastChange = 0;
+        this.lastChange = this.lastPlan = 0;
+        this.lastStart = -Infinity;
+        this.meet();
         this.consider();
       } else {
         const reel = movie.video.find((r) => r.id === id);
@@ -975,7 +1198,7 @@ export class Engine {
     const there = this.loaded(0);
     const isOne = !aim || [...this.used].every((r) => r === aim || r.about.kind !== 'video');
     return {
-      loaded: isOne || !this.enough ? there : this.loaded(this.enough), there, fine: isOne ? there : this.loaded(gradeOf(aim)), aim: aim?.id ?? null, used: this.shelf.used, limit: this.shelf.limit, isFull: this.isFull, isOnDisk: this.shelf.isOnDisk, speed: this.net.meter.speed, requests: this.jobs.size,
+      loaded: isOne || !this.enough ? there : this.loaded(this.enough), there, fine: isOne ? there : this.loaded(gradeOf(aim)), aim: aim?.id ?? null, used: this.shelf.used, limit: this.shelf.limit, isFull: this.isFull, isOnDisk: this.shelf.isOnDisk, speed: this.net.meter.speed, flow: this.net.flow.speed, needs: this.needs, wait: this.wait, got: this.net.meter.total, requests: this.jobs.size,
       video: video?.id ?? null, audio: audio?.id ?? (movie?.ownSound ? 0 : null), isAuto: this.wishes.quality === 'auto', isComplete: this.isComplete,
       window: movie?.window?.() || null, duration: movie?.isLive ? Infinity : movie?.duration || 0,
     };
